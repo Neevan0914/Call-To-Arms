@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  uniform, attribute, texture, textureLoad, float, vec2, vec3, vec4, ivec2, sin, cos, pow, max, min, dot, normalize, mix, clamp,
+  floor, fract, mod, length, step, smoothstep, abs, varying, positionLocal, positionGeometry, positionWorld, cameraPosition,
+  diffuseColor, transformNormalToView,
+} from 'three/tsl';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, Simplex2 } from '../core/noise.js';
 import { WORLD_SIZE, SEG, FORT, SPAWN, BOUND } from './terrain.js';
@@ -281,53 +286,43 @@ function pebbleGeometry() {
 
 // Shared sun uniforms for subsurface-style translucency (leaves glow when backlit).
 export const SUN_UNIFORMS = {
-  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-  uSunCol: { value: new THREE.Color(1.0, 0.82, 0.55).multiplyScalar(2.2) },
+  uSunDir: uniform(new THREE.Vector3(0, 1, 0)),
+  uSunCol: uniform(new THREE.Color(1.0, 0.82, 0.55).multiplyScalar(2.2)),
+};
+
+// Light through leaves: strong when looking toward the sun through the foliage, plus a
+// little wrap so canopies never go flat black on the shadow side.
+const translucency = (transl, k = 5) => {
+  const viewDir = normalize(positionWorld.sub(cameraPosition));
+  const back = pow(max(dot(viewDir, SUN_UNIFORMS.uSunDir), 0.0), k);
+  return diffuseColor.rgb.mul(SUN_UNIFORMS.uSunCol).mul(back.mul(transl).add(0.04));
 };
 
 // Adds wind sway + backlit translucency to an (instanced) foliage material.
 export function windify(mat, uniforms, strength = 0.12, heightRef = 12, transl = 0.5) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uniforms.uTime;
-    sh.uniforms.uSunDir = SUN_UNIFORMS.uSunDir;
-    sh.uniforms.uSunCol = SUN_UNIFORMS.uSunCol;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vWPosT;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
-        #else
-          vec2 ip = vec2(0.0);
-        #endif
-        float hh = max(0.0, transformed.y) / ${heightRef.toFixed(1)};
-        float sw = sin(uTime * 1.1 + ip.x * 0.07 + ip.y * 0.05) * 0.6 + sin(uTime * 2.3 + ip.x * 0.31 + transformed.y * 0.4) * 0.25;
-        transformed.x += sw * ${strength.toFixed(3)} * hh * hh * ${heightRef.toFixed(1)};
-        transformed.z += cos(uTime * 1.3 + ip.y * 0.06) * ${(strength * 0.5).toFixed(3)} * hh * hh * ${heightRef.toFixed(1)};
-      `)
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        vec4 twp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          twp = instanceMatrix * twp;
-        #endif
-        vWPosT = (modelMatrix * twp).xyz;
-      `);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform vec3 uSunCol;\nvarying vec3 vWPosT;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        vec3 tViewDir = normalize(vWPosT - cameraPosition);
-        float tBack = pow(max(dot(tViewDir, uSunDir), 0.0), 5.0);
-        totalEmissiveRadiance += diffuseColor.rgb * uSunCol * (tBack * ${transl.toFixed(2)} + 0.04);
-      `);
-  };
-  const key = `wind|${strength}|${heightRef}|${transl}`;
-  mat.customProgramCacheKey = () => key;
+  const t = uniforms.uTime;
+  // positionLocal already includes the instance transform here; positionGeometry is the raw model
+  const wp = positionLocal;
+  const hh = max(positionGeometry.y, 0.0).div(heightRef);
+  const k = hh.mul(hh).mul(heightRef);
+  const gust = sin(t.mul(0.35).add(wp.x.mul(0.013)).add(wp.z.mul(0.011))).mul(0.35).add(0.85);
+  const sw = sin(t.mul(1.1).add(wp.x.mul(0.07)).add(wp.z.mul(0.05))).mul(0.6)
+    .add(sin(t.mul(2.3).add(wp.x.mul(0.31)).add(positionGeometry.y.mul(0.4))).mul(0.25)).mul(gust);
+  const flutter = sin(t.mul(7.0).add(wp.x.mul(2.1)).add(wp.y.mul(1.7)).add(wp.z.mul(1.9))).mul(0.012).mul(hh);
+  mat.positionNode = wp.add(vec3(
+    sw.mul(strength).mul(k).add(flutter),
+    flutter.mul(0.5),
+    cos(t.mul(1.3).add(wp.z.mul(0.06))).mul(strength * 0.5).mul(k).add(flutter),
+  ));
+  mat.emissiveNode = translucency(transl);
+  mat.needsUpdate = true;
 }
 
 export class Vegetation {
   constructor(scene, terrain, physics, T, quality, assets = {}, renderer = null, sunDir = null) {
     this.scene = scene;
     this.terrain = terrain;
-    this.uniforms = { uTime: { value: 0 } };
+    this.uniforms = { uTime: uniform(0) };
     this.tiles = [];
     const rnd = mulberry32(1234);
 
@@ -540,14 +535,15 @@ export class Vegetation {
     if (useModels && treeList.length) {
       this.treeSystem = new TreeSystem(scene, renderer, assets, treeList, { windify, uniforms: this.uniforms, quality, sunDir: sunDir || new THREE.Vector3(0, 1, 0) });
     }
-    this._addLightShafts(T);
+    this.shafts = [];
+    if (!new URLSearchParams(location.search).has('noshafts')) this._addLightShafts(T);
   }
 
   _addLightShafts(T) {
     // Soft volumetric-looking light shafts drifting through the canopy near the start.
     const mat = new THREE.MeshBasicMaterial({
-      map: T.shaft, color: new THREE.Color(1.0, 0.85, 0.6).multiplyScalar(0.11), transparent: true, blending: THREE.AdditiveBlending,
-      depthWrite: false, side: THREE.DoubleSide, fog: true,
+      map: T.shaft, color: new THREE.Color(1.0, 0.85, 0.6).multiplyScalar(0.05), transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, fog: false,
     });
     this.shafts = [];
     const geo = new THREE.PlaneGeometry(3.5, 34);
@@ -596,29 +592,30 @@ export class Vegetation {
 }
 
 // GPU grass that wraps around the camera. Heights/density come from a data texture.
+// Curved, tapered blades grow in clumps; their colour comes from the grass ground texture
+// under them (so the meadow and the terrain read as one surface), darker at the roots,
+// sun-bleached at the tips, and they glow when backlit. Shorter and denser than before.
 export class Grass {
-  constructor(scene, terrain, count) {
-    this.area = 64;
-    const bladeH = 1, segs = 3;
+  constructor(scene, terrain, count, { ground = null, macro = null } = {}) {
+    this.area = 60;
+    const segs = 5;
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const w = 0.032 * (1 - t * 0.9);
-      pos.push(-w, t * bladeH, 0, w, t * bladeH, 0);
+      const w = 0.5 * (1 - Math.pow(t, 1.4) * 0.97); // tapered to a point
+      pos.push(-w, t, 0, w, t, 0);
       uv.push(0, t, 1, t);
       if (i < segs) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
     }
     const base = new THREE.BufferGeometry();
     base.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     base.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    base.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     base.setIndex(idx);
     const g = new THREE.InstancedBufferGeometry();
     g.index = base.index;
     g.attributes.position = base.attributes.position;
     g.attributes.uv = base.attributes.uv;
-    g.attributes.normal = base.attributes.normal;
-    this.maxCount = 160000;
+    this.maxCount = 220000;
     const off = new Float32Array(this.maxCount * 4);
     const rnd = mulberry32(99);
     for (let i = 0; i < this.maxCount; i++) {
@@ -630,75 +627,91 @@ export class Grass {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     this.geometry = g;
 
-    this.uniforms = {
-      uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uPlayer: { value: new THREE.Vector3(0, -999, 0) },
-      uHeightTex: { value: terrain.dataTexture }, uTerrainSize: { value: WORLD_SIZE }, uGridRes: { value: SEG },
-      uArea: { value: this.area },
+    const U = this.uniforms = {
+      uTime: uniform(0), uCenter: uniform(new THREE.Vector3()), uPlayer: uniform(new THREE.Vector3(0, -999, 0)),
+      uArea: uniform(this.area),
     };
-    const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, color: 0xffffff });
-    mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms, SUN_UNIFORMS);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `#include <common>
-          uniform float uTime, uTerrainSize, uGridRes, uArea;
-          uniform vec3 uCenter, uPlayer;
-          uniform sampler2D uHeightTex;
-          attribute vec4 aOffset;
-          varying float vT;
-          varying vec3 vGWPos;
-          varying vec3 vTint;
-          vec4 sampleTerrain(vec2 wp) {
-            vec2 g = (wp + uTerrainSize * 0.5) / uTerrainSize * uGridRes;
-            g = clamp(g, vec2(0.0), vec2(uGridRes - 0.001));
-            ivec2 i0 = ivec2(floor(g));
-            vec2 f = fract(g);
-            vec4 a = texelFetch(uHeightTex, i0, 0);
-            vec4 b = texelFetch(uHeightTex, i0 + ivec2(1, 0), 0);
-            vec4 c = texelFetch(uHeightTex, i0 + ivec2(0, 1), 0);
-            vec4 d = texelFetch(uHeightTex, i0 + ivec2(1, 1), 0);
-            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-          }`)
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-        .replace('#include <begin_vertex>', `
-          vec2 wp = uCenter.xz + mod(aOffset.xy - uCenter.xz + uArea * 0.5, uArea) - uArea * 0.5;
-          vec4 td = sampleTerrain(wp);
-          float dist = length(wp - uCenter.xz);
-          float fade = 1.0 - smoothstep(uArea * 0.32, uArea * 0.5, dist);
-          float keep = step(aOffset.z, td.g * 1.05);
-          float s = (0.22 + aOffset.w * 0.42) * fade * keep * mix(1.0, 0.7, td.b);
-          float ang = fract(aOffset.z * 13.7 + aOffset.w * 7.1) * 6.2831;
-          vec3 p = position;
-          float t = p.y;
-          p.y *= s;
-          p.x *= (0.7 + aOffset.w * 0.8) * step(0.001, s);
-          float c = cos(ang), sn = sin(ang);
-          vec3 rp = vec3(p.x * c, p.y, p.x * sn);
-          float wind = sin(uTime * 1.8 + wp.x * 0.13 + wp.y * 0.09) * 0.55 + sin(uTime * 3.3 + wp.x * 0.5 + wp.y * 0.3) * 0.2 + 0.25;
-          vec2 bend = vec2(wind * 0.3, wind * 0.12);
-          vec2 away = wp - uPlayer.xz;
-          float pd = length(away);
-          bend += (pd < 1.1 && abs(uPlayer.y - td.r) < 2.0) ? normalize(away + 1e-4) * (1.1 - pd) * 0.9 : vec2(0.0);
-          rp.xz += bend * t * t * s;
-          rp.y -= length(bend) * t * t * s * 0.35;
-          vec3 transformed = vec3(wp.x, td.r - 0.02, wp.y) + rp;
-          vGWPos = transformed;
-          vT = t;
-          float hue = fract(aOffset.z * 31.7);
-          vTint = mix(vec3(0.85, 1.0, 0.8), vec3(1.12, 1.05, 0.75), hue * hue) * mix(1.0, 0.8, td.b);
-        `);
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vT;\nvarying vec3 vTint;\nvarying vec3 vGWPos;\nuniform vec3 uSunDir;\nuniform vec3 uSunCol;')
-        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
-        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
-          vec3 gBase = vec3(0.05, 0.085, 0.022);
-          vec3 gTip = vec3(0.17, 0.25, 0.065);
-          vec4 diffuseColor = vec4(mix(gBase, gTip, vT) * vTint * 1.1, opacity);
-        `)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          float gBack = pow(max(dot(normalize(vGWPos - cameraPosition), uSunDir), 0.0), 4.0);
-          totalEmissiveRadiance += diffuseColor.rgb * uSunCol * gBack * vT * 0.8;
-        `);
+    const hTex = terrain.dataTexture;
+    const res = SEG;
+    const off4 = attribute('aOffset', 'vec4');
+    // terrain sample (bilinear over the float data texture)
+    const sampleTerrain = (wp) => {
+      const gg = clamp(wp.add(WORLD_SIZE / 2).div(WORLD_SIZE).mul(res), vec2(0), vec2(res - 0.001));
+      const i0 = ivec2(floor(gg));
+      const f = fract(gg);
+      const ta = textureLoad(texture(hTex), i0), tb = textureLoad(texture(hTex), i0.add(ivec2(1, 0)));
+      const tc = textureLoad(texture(hTex), i0.add(ivec2(0, 1))), td = textureLoad(texture(hTex), i0.add(ivec2(1, 1)));
+      return mix(mix(ta, tb, f.x), mix(tc, td, f.x), f.y);
     };
+    const hash1 = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
+    const wp = U.uCenter.xz.add(mod(off4.xy.sub(U.uCenter.xz).add(U.uArea.mul(0.5)), U.uArea)).sub(U.uArea.mul(0.5));
+    const td = sampleTerrain(wp);
+    const dist = length(wp.sub(U.uCenter.xz));
+    const fade = float(1).sub(smoothstep(U.uArea.mul(0.3), U.uArea.mul(0.5), dist));
+    const keep = step(off4.z, td.g.mul(1.08));
+    // clumps (~1.2 m cells): shared height, lean and hue
+    const cell = floor(wp.div(1.2));
+    const ch = hash1(cell), ch2 = hash1(cell.add(17.3));
+    const r = off4.w;
+    const bladeH = mix(0.2, 0.62, pow(r, 1.3)).mul(mix(0.65, 1.3, ch)).mul(mix(1.0, 0.65, td.b)).mul(fade).mul(keep);
+    const bladeW = mix(0.03, 0.065, fract(r.mul(7.3))).mul(step(0.001, bladeH));
+    const ang = fract(off4.z.mul(13.7).add(r.mul(7.1))).mul(Math.PI * 2);
+    const ca = cos(ang), sa = sin(ang);
+    const t = positionGeometry.y;
+    // static curvature + clump lean
+    const leanDir = vec2(cos(ch2.mul(6.283)), sin(ch2.mul(6.283)));
+    const curve = mix(0.15, 0.55, fract(r.mul(3.1)));
+    // wind: rolling gusts sweep across the meadow
+    const tt = U.uTime;
+    const gust = sin(tt.mul(0.9).sub(wp.x.mul(0.09)).sub(wp.y.mul(0.05))).mul(0.5).add(0.5);
+    const wind = sin(tt.mul(1.8).add(wp.x.mul(0.13)).add(wp.y.mul(0.09))).mul(0.35)
+      .add(sin(tt.mul(3.7).add(wp.x.mul(0.6)).add(wp.y.mul(0.4))).mul(0.12)).add(gust.mul(0.55));
+    const away = wp.sub(U.uPlayer.xz);
+    const pd = length(away);
+    const near = step(pd, 1.1).mul(step(abs(U.uPlayer.y.sub(td.r)), 2.0));
+    const bend = vec2(wind.mul(0.32), wind.mul(0.14)).add(leanDir.mul(0.18)).add(vec2(ca, sa).mul(curve.mul(0.35)))
+      .add(normalize(away.add(1e-4)).mul(float(1.1).sub(pd).mul(1.1)).mul(near));
+    const t2 = t.mul(t);
+    const side = vec2(sa.negate(), ca); // blade width axis
+    const px = positionGeometry.x.mul(bladeW);
+    const off3 = vec3(side.x.mul(px), t.mul(bladeH), side.y.mul(px));
+    const bendW = bend.mul(t2).mul(bladeH);
+    const blade = off3.add(vec3(bendW.x, length(bendW).mul(-0.45), bendW.y));
+    const P = vec3(wp.x, td.r.sub(0.03), wp.y).add(blade);
+    // rounded blade normal: across the width, tilted with the bend, biased up for soft lighting
+    const faceN = normalize(vec3(ca, 0, sa).add(vec3(side.x, 0, side.y).mul(positionGeometry.x.mul(1.4))).add(vec3(bend.x, 0, bend.y).mul(t)));
+    const vN = varying(normalize(mix(faceN, vec3(0, 1, 0), 0.55)));
+    const vT = varying(t);
+    const vRoot = varying(vec4(wp.x, wp.y, ch, r));
+    const vDist = varying(dist);
+
+    const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.62, metalness: 0 });
+    mat.positionNode = P;
+    mat.normalNode = transformNormalToView(vN);
+    // colour from the ground texture at the root
+    const gC = ground && ground.grass ? texture(ground.grass.ca) : null;
+    const rootXZ = vRoot.xy;
+    let baseCol = vec3(0.11, 0.17, 0.05);
+    if (gC) {
+      const gc = mix(gC.sample(rootXZ.mul(0.7)).rgb, gC.sample(rootXZ.mul(0.173).add(0.37)).rgb, 0.35);
+      baseCol = gc.mul(1.05);
+    }
+    if (macro) {
+      const mt = texture(macro);
+      const mac = mt.sample(rootXZ.mul(0.0035)).rgb, mac2 = mt.sample(rootXZ.mul(0.027)).g;
+      baseCol = baseCol.mul(mix(0.86, 1.12, mac2));
+      baseCol = mix(baseCol, baseCol.mul(vec3(1.1, 1.03, 0.76)), smoothstep(0.58, 0.82, mac.b));
+    }
+    const hue = vRoot.z; // per clump
+    // a touch fresher than the ground texture: living blades over thatch
+    const fresh = mix(baseCol, baseCol.mul(vec3(0.85, 1.12, 0.7)), 0.6);
+    const tipCol = fresh.mul(mix(vec3(1.35, 1.5, 1.0), vec3(1.7, 1.6, 0.85), hue.mul(hue)));
+    const rootCol = baseCol.mul(0.45);
+    const col = mix(rootCol, tipCol, smoothstep(0.0, 1.0, vT)).mul(mix(0.85, 1.12, vRoot.w));
+    // far blades converge to the ground colour so the field edge never shows
+    mat.colorNode = mix(col, baseCol, smoothstep(14.0, 28.0, vDist));
+    mat.aoNode = mix(0.45, 1.0, smoothstep(0.0, 0.55, vT));
+    mat.emissiveNode = translucency(0.9, 4).mul(vT);
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -713,7 +726,7 @@ export class Grass {
     // center slightly ahead of the camera
     const c = this.uniforms.uCenter.value;
     c.copy(camera.position);
-    const f = new THREE.Vector3();
+    const f = this._f || (this._f = new THREE.Vector3());
     camera.getWorldDirection(f);
     f.y = 0; f.normalize();
     c.addScaledVector(f, this.area * 0.18);

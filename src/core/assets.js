@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 // Loads the game's glTF assets. Every asset is optional: if a file is missing or fails
 // to load, the game falls back to its procedural stand-in for that object.
@@ -62,7 +62,7 @@ export async function loadTextures(onProgress) {
   const skies = {};
   for (const [name, f] of Object.entries(SKY_FILES)) {
     jobs.push(loader.loadAsync(assetUrl(f.ldr)).then((t) => { (skies[name] = skies[name] || { ...f }).ldr = t; }).catch(() => {}));
-    jobs.push(new RGBELoader().loadAsync(assetUrl(f.hdr)).then((t) => { (skies[name] = skies[name] || { ...f }).hdr = t; }).catch(() => {}));
+    jobs.push(new HDRLoader().loadAsync(assetUrl(f.hdr)).then((t) => { (skies[name] = skies[name] || { ...f }).hdr = t; }).catch(() => {}));
   }
   let done = 0;
   jobs.forEach((j) => j.then(() => onProgress && onProgress(++done / jobs.length)));

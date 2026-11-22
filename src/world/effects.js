@@ -1,60 +1,37 @@
 import * as THREE from 'three';
+import { instancedBufferAttribute, texture as tslTexture, attribute, varying, vec4, float, mix, smoothstep, color } from 'three/tsl';
 import { rand } from '../core/utils.js';
 
-const VS = `
-attribute float aSize;
-attribute vec4 aColor;
-attribute float aRot;
-varying vec4 vColor;
-varying float vRot;
-uniform float uScale;
-#include <common>
-#include <fog_pars_vertex>
-void main() {
-  vColor = aColor; vRot = aRot;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aSize * uScale / max(0.1, -mvPosition.z);
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-const FS = `
-uniform sampler2D map;
-varying vec4 vColor;
-varying float vRot;
-#include <common>
-#include <fog_pars_fragment>
-void main() {
-  vec2 uv = gl_PointCoord - 0.5;
-  float c = cos(vRot), s = sin(vRot);
-  uv = mat2(c, -s, s, c) * uv + 0.5;
-  vec4 t = texture2D(map, uv);
-  gl_FragColor = vec4(vColor.rgb * t.rgb, vColor.a * t.a);
-  if (gl_FragColor.a < 0.003) discard;
-  #include <fog_fragment>
-}`;
-
+// Particles: instanced camera-facing billboards (one quad per particle). Size is the
+// world-space diameter; fogged particles get the atmosphere's fog at their own position.
 class ParticleSystem {
-  constructor(scene, max, texture, blending, fog) {
+  constructor(scene, max, texture, blending, fog, atmo = null) {
     this.max = max;
     this.cursor = 0;
-    const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 4);
     this.size = new Float32Array(max);
     this.rot = new Float32Array(max);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aRot', new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.geometry = g;
-    this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: texture }, uScale: { value: 500 } }]);
-    this.uniforms.map.value = texture;
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: VS, fragmentShader: FS, uniforms: this.uniforms,
-      transparent: true, depthWrite: false, blending, fog,
-    });
-    this.points = new THREE.Points(g, mat);
+    const A = (arr, n) => new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage);
+    this.attrs = { pos: A(this.pos, 3), col: A(this.col, 4), size: A(this.size, 1), rot: A(this.rot, 1) };
+    this.uniforms = { uScale: { value: 1 } }; // (kept for API compatibility)
+    const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending, fog: false });
+    const wpos = instancedBufferAttribute(this.attrs.pos);
+    const c = instancedBufferAttribute(this.attrs.col);
+    mat.positionNode = wpos;
+    mat.scaleNode = instancedBufferAttribute(this.attrs.size);
+    mat.rotationNode = instancedBufferAttribute(this.attrs.rot);
+    const t = tslTexture(texture);
+    let rgb = c.rgb.mul(t.rgb);
+    const a = c.a.mul(t.a);
+    if (fog && atmo) {
+      const f = atmo.fogFactorAt(varying(wpos));
+      rgb = blending === THREE.AdditiveBlending ? rgb.mul(float(1).sub(f)) : mix(rgb, atmo.fogColorAt(varying(wpos)), f);
+    }
+    mat.colorNode = vec4(rgb, a);
+    mat.maskNode = a.greaterThan(0.003);
+    this.points = new THREE.Sprite(mat);
+    this.points.count = max;
     this.points.frustumCulled = false;
     this.points.renderOrder = blending === THREE.AdditiveBlending ? 4 : 3;
     scene.add(this.points);
@@ -103,8 +80,8 @@ class ParticleSystem {
       this.rot[i] += this.rv[i] * dt;
       if (this.life[i] <= 0) { this.size[i] = 0; this.col[i * 4 + 3] = 0; }
     }
-    const g = this.geometry.attributes;
-    g.position.needsUpdate = true; g.aColor.needsUpdate = true; g.aSize.needsUpdate = true; g.aRot.needsUpdate = true;
+    const g = this.attrs;
+    g.pos.needsUpdate = true; g.col.needsUpdate = true; g.size.needsUpdate = true; g.rot.needsUpdate = true;
   }
 }
 
@@ -113,7 +90,8 @@ export class Effects {
     this.scene = scene;
     this.game = game;
     this.add = new ParticleSystem(scene, 2500, T.dot, THREE.AdditiveBlending, false);
-    this.smoke = new ParticleSystem(scene, 2200, T.smoke, THREE.NormalBlending, true);
+    const atmo = game && game.atmo;
+    this.smoke = new ParticleSystem(scene, 2200, T.smoke, THREE.NormalBlending, true, atmo);
     this.emitters = [];
 
     // bullet trails: camera-facing ribbons along the bullet path that linger and fade
@@ -197,19 +175,13 @@ export class Effects {
       const idx = [];
       for (let i = 0; i < N - 1; i++) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
       geo.setIndex(idx);
-      const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-        uniforms: { uCol: { value: new THREE.Color(1.25, 1.4, 1.65) } },
-        vertexShader: 'attribute float aA; attribute float aEdge; varying float vA; varying float vEdge; void main(){ vA = aA; vEdge = aEdge; gl_Position = projectionMatrix * viewMatrix * vec4(position,1.0); }',
-        fragmentShader: `uniform vec3 uCol; varying float vA; varying float vEdge;
-          void main(){
-            // soft haze toward the hilt, bright but feathered edge at the tip
-            float body = smoothstep(0.0, 1.0, vEdge); body *= body;
-            float rim = smoothstep(0.55, 0.93, vEdge) * (1.0 - smoothstep(0.93, 1.0, vEdge));
-            float a = vA * (body * 0.55 + rim * 0.9);
-            gl_FragColor = vec4(uCol * a, 1.0);
-          }`,
-      });
+      const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+      // soft haze toward the hilt, bright but feathered edge at the tip
+      const vEdge = attribute('aEdge', 'float'), vA = attribute('aA', 'float');
+      const body = smoothstep(0.0, 1.0, vEdge).pow(2.0);
+      const rim = smoothstep(0.55, 0.93, vEdge).mul(float(1).sub(smoothstep(0.93, 1.0, vEdge)));
+      const al = vA.mul(body.mul(0.55).add(rim.mul(0.9)));
+      mat.colorNode = vec4(color(1.25, 1.4, 1.65).mul(al), 1.0);
       this.swMesh = new THREE.Mesh(geo, mat);
       this.swMesh.frustumCulled = false; this.swMesh.renderOrder = 4; this.swMesh.visible = false;
       scene.add(this.swMesh);
@@ -321,13 +293,7 @@ export class Effects {
     for (let i = 0; i < this.motes.max; i++) { c[i * 4] = 1.6; c[i * 4 + 1] = 2.2; c[i * 4 + 2] = 0.6; }
   }
 
-  setScale(renderer, camera) {
-    const h = renderer.domElement.height;
-    const s = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-    this.add.uniforms.uScale.value = s;
-    this.smoke.uniforms.uScale.value = s;
-    this.motes.uniforms.uScale.value = s;
-  }
+  setScale() {}
 
   flashLight(pos, intensity = 40, dur = 0.06, color = 0xffb060, dist = 14) {
     const L = this.lights[this.lightCursor];

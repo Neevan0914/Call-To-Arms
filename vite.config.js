@@ -9,6 +9,10 @@ const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC ·
 export default defineConfig({
   base: './',
   server: { host: true },
-  build: { target: 'es2020', chunkSizeWarningLimit: 2000 },
+  // one copy of three: everything (addons included) uses the WebGPU build
+  resolve: { alias: [{ find: /^three$/, replacement: 'three/webgpu' }] },
+  build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
+  esbuild: { target: 'es2022' },
+  optimizeDeps: { esbuildOptions: { target: 'es2022' } },
   define: { __BUILD__: JSON.stringify(stamp) },
 });

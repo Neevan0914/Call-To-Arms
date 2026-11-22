@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  attribute, texture, positionWorld, positionGeometry, varying, cameraPosition, length, vec2, normalView, cameraViewMatrix, float, vec3, vec4, mix, max, sqrt, dot, normalize,
+  smoothstep as tSmooth, clamp as tClamp, select,
+} from 'three/tsl';
 import { Simplex2, fbm } from '../core/noise.js';
 import { smoothstep, lerp, clamp } from '../core/utils.js';
 
@@ -31,76 +35,88 @@ const ROAD2_CTRL = [
 // Layers (grass, forest floor + moss, rock, dirt road) are blended by the splat weights,
 // sharpened by each material's height so dirt settles into the grass and rock pokes
 // through; two-scale anti-tiling, world-aligned normal mapping, per-texel roughness and AO.
-function groundShader(G, T) {
-  return (sh) => {
-    const u = {
-      gC: G.grass.ca, gN: G.grass.nrh, fC: G.forest_floor.ca, fN: G.forest_floor.nrh,
-      dC: G.dirt.ca, dN: G.dirt.nrh, rC: G.rock.ca, rN: G.rock.nrh, mC: G.moss.ca, mN: G.moss.nrh,
-      tMacro: T.macro,
-    };
-    for (const k in u) sh.uniforms[k] = { value: u[k] };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aSplat;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat;\nvWXZ = position.xz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform sampler2D gC, gN, fC, fN, dC, dN, rC, rN, mC, mN, tMacro;
-        varying vec3 vSplat;
-        varying vec2 vWXZ;
-        // one ground layer: colour, ao, normal (tangent space), roughness, height
-        struct Layer { vec3 c; float ao; vec3 n; float r; float h; };
-        Layer sampleLayer(sampler2D C, sampler2D N, vec2 uvA, vec2 uvB, float wB) {
-          vec4 ca = mix(texture2D(C, uvA), texture2D(C, uvB), wB);
-          vec4 nr = mix(texture2D(N, uvA), texture2D(N, uvB), wB);
-          vec2 xy = nr.xy * 2.0 - 1.0;
-          Layer L; L.c = ca.rgb; L.ao = ca.a; L.n = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); L.r = nr.b; L.h = nr.a;
-          return L;
-        }
-        Layer mixL(Layer a, Layer b, float t) {
-          Layer o; o.c = mix(a.c, b.c, t); o.ao = mix(a.ao, b.ao, t); o.n = normalize(mix(a.n, b.n, t)); o.r = mix(a.r, b.r, t); o.h = mix(a.h, b.h, t);
-          return o;
-        }
-        // height-aware blend factor toward layer b for weight w
-        float hb(float ha, float hbv, float w, float k) { return smoothstep(0.0, 1.0, clamp((w - 0.5) * 2.2 + (hbv - ha) * k + 0.5, 0.0, 1.0)); }
-        Layer gL;`)
-      .replace('#include <map_fragment>', `
-        vec2 uvA = vWXZ * 0.7;
-        vec2 uvB = vWXZ * 0.173 + 0.37;
-        const float wB = 0.35;
-        vec3 mac = texture2D(tMacro, vWXZ * 0.0035).rgb;
-        float mac2 = texture2D(tMacro, vWXZ * 0.027).g;
-        Layer G = sampleLayer(gC, gN, uvA, uvB, wB);
-        G.c *= mix(0.86, 1.12, mac2);
-        G.c = mix(G.c, G.c * vec3(1.1, 1.03, 0.76), smoothstep(0.58, 0.82, mac.b)); // sun-dried patches
-        Layer F = sampleLayer(fC, fN, uvA * 0.8, uvB, wB);
-        Layer Mo = sampleLayer(mC, mN, uvA * 0.6, uvB * 0.9, 0.25);
-        F = mixL(F, Mo, smoothstep(0.45, 0.75, mac.g) * 0.6);
-        Layer R = sampleLayer(rC, rN, uvA * 0.3, uvB * 0.5, 0.3);
-        R = mixL(R, Mo, 0.25 * smoothstep(0.5, 0.8, mac.b));
-        Layer D = sampleLayer(dC, dN, uvA * 0.6, uvB, wB);
-        float wf = clamp(vSplat.y + (mac.r - 0.5) * 0.4, 0.0, 1.0);
-        float wd = clamp(vSplat.x + (mac2 - 0.5) * 0.25, 0.0, 1.0);
-        Layer L1 = mixL(G, F, hb(G.h, F.h, wf, 1.1));
-        Layer L2 = mixL(L1, R, vSplat.z > 0.001 ? hb(L1.h, R.h + 0.15, vSplat.z, 1.6) : 0.0);
-        gL = mixL(L2, D, wd > 0.001 ? hb(L2.h, D.h, wd, 1.4) : 0.0);
-        vec3 col = gL.c * mix(0.88, 1.08, mac.r);
-        col *= mix(1.0, gL.ao, 0.8); // the pack's ambient occlusion: crevices, under grass blades
-        diffuseColor.rgb *= col;
-      `)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {
-          vec3 nT = normalize(vec3(gL.n.xy * 1.05, gL.n.z));
-          // world-aligned tangent frame (u = +x, v = +z) in view space
-          vec3 Nn = normal;
-          vec3 Tv = normalize(mat3(viewMatrix) * vec3(1.0, 0.0, 0.0));
-          vec3 Bv = normalize(mat3(viewMatrix) * vec3(0.0, 0.0, 1.0));
-          Tv = normalize(Tv - Nn * dot(Nn, Tv));
-          Bv = normalize(Bv - Nn * dot(Nn, Bv) - Tv * dot(Tv, Bv));
-          normal = normalize(Tv * nT.x + Bv * nT.y + Nn * nT.z);
-        }
-      `)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(0.55, 1.0, gL.r), 0.45, 1.0);');
+function groundMaterial(G, T) {
+  const wxz = positionWorld.xz;
+  const splat = attribute('aSplat', 'vec3');
+  const tex = (t) => texture(t);
+  // parallax: up close each layer's height map shifts its texture along the view ray, so
+  // stones, ruts and roots look raised instead of painted on (fades out by 28 m)
+  const toEye = cameraPosition.sub(positionWorld);
+  const eyeDist = length(toEye);
+  const V = toEye.div(max(eyeDist, 1e-3));
+  const par = vec2(V.x, V.z).div(max(V.y, 0.25)).mul(float(1).sub(tSmooth(12.0, 28.0, eyeDist)));
+  const sampleLayer = (C, N, uvA0, uvB, wB, uvPerM = 0.7, depth = 0.05) => {
+    const uvA = uvA0.add(par.mul(N.sample(uvA0).a.sub(0.5)).mul(depth * uvPerM));
+    const ca = mix(C.sample(uvA), C.sample(uvB), wB);
+    const nr = mix(N.sample(uvA), N.sample(uvB), wB);
+    const xy = nr.xy.mul(2.0).sub(1.0);
+    return { c: ca.rgb, ao: ca.a, n: vec3(xy, sqrt(max(0.0, float(1).sub(dot(xy, xy))))), r: nr.b, h: nr.a };
   };
+  const mixL = (a, b, t) => ({ c: mix(a.c, b.c, t), ao: mix(a.ao, b.ao, t), n: normalize(mix(a.n, b.n, t)), r: mix(a.r, b.r, t), h: mix(a.h, b.h, t) });
+  const hb = (ha, hbv, w, k) => tSmooth(0.0, 1.0, tClamp(w.sub(0.5).mul(2.2).add(hbv.sub(ha).mul(k)).add(0.5), 0.0, 1.0));
+  const gC = tex(G.grass.ca), gN = tex(G.grass.nrh), fC = tex(G.forest_floor.ca), fN = tex(G.forest_floor.nrh);
+  const dC = tex(G.dirt.ca), dN = tex(G.dirt.nrh), rC = tex(G.rock.ca), rN = tex(G.rock.nrh), mC = tex(G.moss.ca), mN = tex(G.moss.nrh);
+  const tMacro = tex(T.macro);
+  const uvA = wxz.mul(0.7), uvB = wxz.mul(0.173).add(0.37);
+  const wB = 0.35;
+  // large-scale variation is low frequency: sampled per vertex (keeps the fragment stage
+  // under WebGPU's 16-texture limit alongside shadow cascades and the environment)
+  const pg = positionGeometry.xz;
+  const mac = varying(tMacro.sample(pg.mul(0.0035)).rgb);
+  const mac2 = varying(tMacro.sample(pg.mul(0.027)).g);
+  const Gl = sampleLayer(gC, gN, uvA, uvB, wB, 0.7, 0.04);
+  Gl.c = Gl.c.mul(mix(0.86, 1.12, mac2));
+  Gl.c = mix(Gl.c, Gl.c.mul(vec3(1.1, 1.03, 0.76)), tSmooth(0.58, 0.82, mac.b)); // sun-dried patches
+  let F = sampleLayer(fC, fN, uvA.mul(0.8), uvB, wB, 0.56, 0.06);
+  const Mo = sampleLayer(mC, mN, uvA.mul(0.6), uvB.mul(0.9), 0.25, 0.42, 0.04);
+  F = mixL(F, Mo, tSmooth(0.45, 0.75, mac.g).mul(0.6));
+  let R = sampleLayer(rC, rN, uvA.mul(0.3), uvB.mul(0.5), 0.3, 0.21, 0.14);
+  R = mixL(R, Mo, tSmooth(0.5, 0.8, mac.b).mul(0.25));
+  const D = sampleLayer(dC, dN, uvA.mul(0.6), uvB, wB, 0.42, 0.08);
+  const wf = tClamp(splat.y.add(mac.r.sub(0.5).mul(0.4)), 0.0, 1.0);
+  const wd = tClamp(splat.x.add(mac2.sub(0.5).mul(0.25)), 0.0, 1.0);
+  const L1 = mixL(Gl, F, hb(Gl.h, F.h, wf, 1.1));
+  const L2 = mixL(L1, R, select(splat.z.greaterThan(0.001), hb(L1.h, R.h.add(0.15), splat.z, 1.6), float(0)));
+  const gL = mixL(L2, D, select(wd.greaterThan(0.001), hb(L2.h, D.h, wd, 1.4), float(0)));
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
+  const gLc = gL.c.toVar(), gLao = gL.ao.toVar(), gLn = gL.n.toVar(), gLr = gL.r.toVar();
+  // the pack's ambient occlusion: crevices, under grass blades (direct + ambient)
+  m.colorNode = gLc.mul(mix(0.88, 1.08, mac.r)).mul(mix(float(1), gLao, 0.6));
+  m.aoNode = gLao;
+  // world-aligned tangent frame (u = +x, v = +z) in view space
+  const nT = normalize(vec3(gLn.xy.mul(1.05), gLn.z));
+  const Nn = normalView;
+  const Tv0 = normalize(cameraViewMatrix.mul(vec4(1, 0, 0, 0)).xyz);
+  const Bv0 = normalize(cameraViewMatrix.mul(vec4(0, 0, 1, 0)).xyz);
+  const Tv = normalize(Tv0.sub(Nn.mul(dot(Nn, Tv0))));
+  const Bv = normalize(Bv0.sub(Nn.mul(dot(Nn, Bv0))).sub(Tv.mul(dot(Tv, Bv0))));
+  m.normalNode = normalize(Tv.mul(nT.x).add(Bv.mul(nT.y)).add(Nn.mul(nT.z)));
+  m.roughnessNode = tClamp(mix(0.55, 1.0, gLr), 0.45, 1.0);
+  return m;
+}
+
+// Fallback (no texture pack): procedural layers.
+function proceduralGroundMaterial(T) {
+  const wxz = positionWorld.xz;
+  const splat = attribute('aSplat', 'vec3');
+  const tuv = wxz.mul(0.21);
+  const mt = texture(T.macro);
+  const mac = mt.sample(wxz.mul(0.0035)).rgb;
+  const mac2 = mt.sample(wxz.mul(0.027)).g;
+  const tg = texture(T.grass), tf = texture(T.forest), td = texture(T.dirt), tr = texture(T.rock);
+  let cg = mix(tg.sample(tuv).rgb, tg.sample(tuv.mul(0.23).add(0.37)).rgb, 0.45).mul(mix(0.8, 1.2, mac2));
+  cg = mix(cg, cg.mul(vec3(1.15, 1.05, 0.7)), tSmooth(0.55, 0.8, mac.b));
+  const cf = mix(tf.sample(tuv.mul(0.8)).rgb, tf.sample(tuv.mul(0.19).add(0.21)).rgb, 0.35);
+  const cd = mix(td.sample(tuv.mul(0.7)).rgb, td.sample(tuv.mul(0.17)).rgb, 0.35);
+  const cr = tr.sample(tuv.mul(0.3)).rgb;
+  const dirtW = tSmooth(0.0, 1.0, splat.x.add(mac2.sub(0.5).mul(0.25)));
+  let col = mix(cg, cf, tClamp(splat.y.add(mac.r.sub(0.5).mul(0.4)), 0.0, 1.0));
+  col = mix(col, cr, splat.z);
+  col = mix(col, cd, dirtW);
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
+  m.colorNode = col.mul(mix(0.82, 1.12, mac.r));
+  m.roughnessNode = mix(0.97, 0.88, splat.z);
+  return m;
 }
 
 export class Terrain {
@@ -391,37 +407,7 @@ export class Terrain {
     g.computeVertexNormals();
     g.computeBoundingSphere();
 
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 });
-    mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, {
-        tGrass: { value: T.grass }, tForest: { value: T.forest }, tDirt: { value: T.dirt },
-        tRock: { value: T.rock }, tMacro: { value: T.macro },
-      });
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aSplat;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = aSplat;\nvWXZ = position.xz;');
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tForest, tDirt, tRock, tMacro;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;')
-        .replace('#include <map_fragment>', `
-          vec2 tuv = vWXZ * 0.21;
-          vec3 mac = texture2D(tMacro, vWXZ * 0.0035).rgb;
-          float mac2 = texture2D(tMacro, vWXZ * 0.027).g;
-          vec3 cg = mix(texture2D(tGrass, tuv).rgb, texture2D(tGrass, tuv * 0.23 + 0.37).rgb, 0.45);
-          cg *= mix(0.8, 1.2, mac2);
-          cg = mix(cg, cg * vec3(1.15, 1.05, 0.7), smoothstep(0.55, 0.8, mac.b));
-          vec3 cf = mix(texture2D(tForest, tuv * 0.8).rgb, texture2D(tForest, tuv * 0.19 + 0.21).rgb, 0.35);
-          vec3 cd = mix(texture2D(tDirt, tuv * 0.7).rgb, texture2D(tDirt, tuv * 0.17).rgb, 0.35);
-          vec3 cr = texture2D(tRock, tuv * 0.3).rgb;
-          float dirtW = smoothstep(0.0, 1.0, vSplat.x + (mac2 - 0.5) * 0.25);
-          vec3 col = mix(cg, cf, clamp(vSplat.y + (mac.r - 0.5) * 0.4, 0.0, 1.0));
-          col = mix(col, cr, vSplat.z);
-          col = mix(col, cd, dirtW);
-          col *= mix(0.82, 1.12, mac.r);
-          diffuseColor.rgb *= col;
-        `)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.97, 0.88, vSplat.z);');
-    };
-    if (ground) mat.onBeforeCompile = groundShader(ground, T);
+    const mat = ground ? groundMaterial(ground, T) : proceduralGroundMaterial(T);
     const mesh = new THREE.Mesh(g, mat);
     mesh.receiveShadow = true;
     mesh.name = 'terrain';

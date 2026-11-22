@@ -11,7 +11,7 @@
     "build:single": "vite build && node scripts/build-single.mjs"
   },
   "dependencies": {
-    "three": "0.170.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",

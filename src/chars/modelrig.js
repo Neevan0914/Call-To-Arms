@@ -137,7 +137,7 @@ export function buildSoldierTemplate(lodScenes, H) {
       if (high) groups.helmet.push(high);
       if (low) (PLAIN_METAL.test(matName) ? groups.metal : groups.plain).push(low);
     }
-    const parts = textured.map((t) => ({ geometry: t.geometry, material: t.material, key: t.key }));
+    const parts = textured.map((t) => ({ geometry: t.geometry, material: CLOTH.test(t.key) ? clothify(t.material) : t.material, key: t.key }));
     const plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
     const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.75 });
     const helmetMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
@@ -159,6 +159,21 @@ const TINTS = {
   bandit: new THREE.Color(1.3, 0.92, 0.62),
 };
 const CLOTH = /tunic|trousers/;
+
+// Wool and canvas: a soft sheen at grazing angles (fabric reads as fabric, not plastic).
+const _cloth = new Map();
+function clothify(m) {
+  if (_cloth.has(m)) return _cloth.get(m);
+  const p = new THREE.MeshPhysicalMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(p, m);
+  p.sheen = 0.35;
+  p.sheenRoughness = 0.85;
+  p.sheenColor = new THREE.Color(0.3, 0.3, 0.27);
+  p.roughness = Math.max(p.roughness, 0.8);
+  p.name = m.name;
+  _cloth.set(m, p);
+  return p;
+}
 
 export function materialFor(template, part, tintKey) {
   const tint = TINTS[tintKey];

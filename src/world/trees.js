@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  uniform, attribute, texture, float, vec2, vec3, fract, dot, select, screenCoordinate, positionGeometry, cameraPosition,
+  normalize, atan, mod, floor, max, clamp, varying, textureSize, dFdx, dFdy, log2,
+} from 'three/tsl';
 import { bakedMeshes } from '../core/assets.js';
 
 // Model-based forest: three species (pine, birch, oak), each with two mesh LODs from the
@@ -16,85 +20,63 @@ const FRAMES = 8;
 // Dithered LOD cross-fade. aFade <= 1: keep pixels whose dither value < aFade;
 // aFade > 1: keep pixels whose dither value >= aFade - 1. The two LODs of a tree in a
 // transition band get complementary values, so together they always cover the tree once.
-const DITHER = `{
-  float ditherV = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (vFade <= 1.0 ? ditherV >= vFade : ditherV < vFade - 1.0) discard;
-}`;
+export const BAKING = uniform(0); // impostor bake: draw everything
+const ditherKeep = (fade) => {
+  const d = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))));
+  return select(fade.lessThanEqual(1.0), d.lessThan(fade), d.greaterThanEqual(fade.sub(1.0))).or(BAKING.greaterThan(0.5));
+};
 function ditherFade(mat) {
   if (mat.userData.dither) return;
   mat.userData.dither = true;
-  const prev = mat.onBeforeCompile;
-  const prevKey = mat.customProgramCacheKey();
-  mat.onBeforeCompile = function (sh, r) {
-    prev.call(this, sh, r);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vFade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('void main() {', `void main() {\n${DITHER}`);
-  };
-  mat.customProgramCacheKey = () => prevKey + '|dither';
+  mat.maskNode = ditherKeep(attribute('aFade', 'float'));
   mat.needsUpdate = true;
 }
 const FOLIAGE = /leaf|needle/i;
 
-const IMPOSTOR_VS = `
-  uniform float uR, uH;
-  uniform vec3 uSunDir;
-  attribute float aFade;
-  varying float vFade;
-  varying vec2 vUv;
-  varying float vSun;
-  varying vec3 vTint;
-  #include <common>
-  #include <fog_pars_vertex>
-  void main() {
-    vec3 wp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-    float s = length(instanceMatrix[0].xyz);
-    float yaw = atan(-instanceMatrix[0].z, instanceMatrix[0].x);
-    vec3 toCam = cameraPosition - wp; toCam.y = 0.0;
-    toCam /= max(length(toCam), 1e-3);
-    vec3 right = vec3(toCam.z, 0.0, -toCam.x);
-    vec3 p = wp + right * position.x * uR * s + vec3(0.0, position.y * uH * s, 0.0);
-    float ang = atan(toCam.x, toCam.z) - yaw;
-    float f = mod(floor(ang / 6.2831853 * ${FRAMES}.0 + 0.5) + ${FRAMES * 4}.0, ${FRAMES}.0);
-    float col = mod(f, 4.0), row = floor(f / 4.0);
-    vUv = vec2((col + position.x * 0.5 + 0.5) / 4.0, (row + position.y) / 2.0);
-    vec3 n = normalize(right * position.x * 0.9 + toCam * 0.55 + vec3(0.0, position.y * 0.5, 0.0));
-    vSun = max(dot(n, uSunDir), 0.0);
-    #ifdef USE_INSTANCING_COLOR
-      vTint = instanceColor;
-    #else
-      vTint = vec3(1.0);
-    #endif
-    vFade = aFade;
-    vec4 mvPosition = viewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
-  }`;
-const IMPOSTOR_FS = `
-  uniform sampler2D tAtlas;
-  uniform float uAmb, uSunI;
-  uniform vec3 uSunCol;
-  varying vec2 vUv;
-  varying float vSun;
-  varying vec3 vTint;
-  varying float vFade;
-  #include <common>
-  #include <fog_pars_fragment>
-  void main() {
-    ${DITHER}
-    // cap the mip level: averaged alpha in small mips would turn silhouettes into blocks
-    vec2 tsz = vec2(textureSize(tAtlas, 0));
-    vec2 dx = dFdx(vUv * tsz), dy = dFdy(vUv * tsz);
-    float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)));
-    vec4 t = textureLod(tAtlas, vUv, clamp(lod - 0.5, 0.0, 2.0));
-    if (t.a < 0.5) discard;
-    vec3 col = t.rgb * vTint * (uAmb + uSunCol * uSunI * vSun);
-    gl_FragColor = vec4(col, 1.0);
-    #include <fog_fragment>
-  }`;
+// Billboard impostor: per-instance origin+scale (aImp) and yaw/tint/fade (aImp2); picks the
+// atlas frame facing the camera, lit by a sun term so it matches the mesh LODs.
+function impostorMaterial(R, H, sunDir) {
+  const u = {
+    tAtlas: texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)),
+    uSunDir: uniform(sunDir.clone()), uAmb: uniform(0.62), uSunI: uniform(0.75), uSunCol: uniform(new THREE.Color(1.0, 0.86, 0.66)),
+  };
+  const imp = attribute('aImp', 'vec4'), imp2 = attribute('aImp2', 'vec4');
+  const wp = imp.xyz, s = imp.w, yaw = imp2.x;
+  const toCam = normalize(vec3(cameraPosition.x.sub(wp.x), 0, cameraPosition.z.sub(wp.z)).add(vec3(1e-4, 0, 0)));
+  const right = vec3(toCam.z, 0, toCam.x.negate());
+  const pos = wp.add(right.mul(positionGeometry.x.mul(R).mul(s))).add(vec3(0, positionGeometry.y.mul(H).mul(s), 0));
+  const ang = atan(toCam.x, toCam.z).sub(yaw);
+  const f = mod(floor(ang.div(Math.PI * 2).mul(FRAMES).add(0.5)).add(FRAMES * 4), FRAMES);
+  const col = mod(f, 4.0), row = floor(f.div(4.0));
+  const vUv = varying(vec2(col.add(positionGeometry.x.mul(0.5).add(0.5)).div(4.0), row.add(positionGeometry.y).div(2.0)));
+  const n = normalize(right.mul(positionGeometry.x.mul(0.9)).add(toCam.mul(0.55)).add(vec3(0, positionGeometry.y.mul(0.5), 0)));
+  const vSun = varying(max(dot(n, u.uSunDir), 0.0));
+  const vTint = varying(imp2.y), vFade = varying(imp2.z);
+  // cap the mip level: averaged alpha in small mips would turn silhouettes into blocks
+  const tsz = vec2(textureSize(u.tAtlas, 0));
+  const dx = dFdx(vUv.mul(tsz)), dy = dFdy(vUv.mul(tsz));
+  const lod = log2(max(dot(dx, dx), dot(dy, dy))).mul(0.5);
+  const t = u.tAtlas.sample(vUv).level(clamp(lod.sub(0.5), 0.0, 2.0));
+  const m = new THREE.MeshBasicNodeMaterial({ fog: true });
+  m.positionNode = pos;
+  m.colorNode = t.rgb.mul(vTint).mul(u.uSunCol.mul(u.uSunI).mul(vSun).add(u.uAmb));
+  m.maskNode = t.a.greaterThanEqual(0.5).and(ditherKeep(vFade));
+  m.userData.u = u;
+  return m;
+}
+
+// half-float (or float) linear RGBA -> sRGB 8-bit (alpha stays linear)
+function toSRGB8(raw) {
+  const n = raw.length, out = new Uint8Array(n);
+  const half = raw instanceof Uint16Array;
+  for (let i = 0; i < n; i++) {
+    let v = half ? THREE.DataUtils.fromHalfFloat(raw[i]) : raw[i];
+    v = Math.min(1, Math.max(0, v));
+    if ((i & 3) !== 3) v = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+    out[i] = Math.round(v * 255);
+  }
+  return out;
+}
 
 function lodParts(root, lod) {
   return bakedMeshes(root, (o) => o.name.startsWith(`lod${lod}_`) || (o.parent && o.parent.name.startsWith(`lod${lod}_`)));
@@ -163,29 +145,23 @@ export class TreeSystem {
         });
         sp.lods.push({ meshes, matAttr, colAttr, fadeAttr, count: 0 });
       }
-      // impostor
-      const atlas = this._bake(renderer, parts0, R, Hh, Q === 'low' ? 256 : 512);
-      const g = new THREE.PlaneGeometry(2, 1);
-      g.translate(0, 0.5, 0);
-      const imat = new THREE.ShaderMaterial({
-        vertexShader: IMPOSTOR_VS, fragmentShader: IMPOSTOR_FS, fog: true,
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-          tAtlas: { value: null }, uR: { value: R }, uH: { value: Hh }, uSunDir: { value: sunDir.clone() },
-          uAmb: { value: 0.62 }, uSunI: { value: 0.75 }, uSunCol: { value: new THREE.Color(1.0, 0.86, 0.66) },
-        }]),
-      });
-      imat.uniforms.tAtlas.value = atlas.texture;
+      // impostor (atlas baked asynchronously in bake())
+      const g0 = new THREE.PlaneGeometry(2, 1);
+      g0.translate(0, 0.5, 0);
+      const g = new THREE.InstancedBufferGeometry();
+      g.index = g0.index; g.attributes.position = g0.attributes.position; g.attributes.uv = g0.attributes.uv;
+      const imat = impostorMaterial(R, Hh, sunDir);
       (this.impostorMats || (this.impostorMats = [])).push(imat);
-      const imp = new THREE.InstancedMesh(g, imat, cap);
-      const iMat = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16); iMat.setUsage(THREE.DynamicDrawUsage);
-      const iCol = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); iCol.setUsage(THREE.DynamicDrawUsage);
-      const iFade = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1); iFade.setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('aFade', iFade);
-      imp.instanceMatrix = iMat; imp.instanceColor = iCol;
-      imp.frustumCulled = false; imp.castShadow = false; imp.receiveShadow = false; imp.count = 0;
+      const iA = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); iA.setUsage(THREE.DynamicDrawUsage);
+      const iB = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); iB.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aImp', iA); g.setAttribute('aImp2', iB);
+      g.instanceCount = 0;
+      const imp = new THREE.Mesh(g, imat);
+      imp.frustumCulled = false; imp.castShadow = false; imp.receiveShadow = false;
       scene.add(imp);
-      sp.lods.push({ meshes: [imp], matAttr: iMat, colAttr: iCol, fadeAttr: iFade, count: 0 });
-      sp.atlas = atlas;
+      sp.lods.push({ meshes: [imp], imp: true, iA, iB, geo: g, count: 0 });
+      this._bakeJobs = this._bakeJobs || [];
+      this._bakeJobs.push({ sp, parts: parts0, R, Hh, cell: Q === 'low' ? 256 : 512, mat: imat });
       this.species[name] = sp;
     }
 
@@ -203,10 +179,21 @@ export class TreeSystem {
     this._sph = new THREE.Sphere();
   }
 
-  _bake(renderer, parts, R, H, cell) {
-    const rt = new THREE.WebGLRenderTarget(cell * 4, cell * 2, {
-      samples: 4, generateMipmaps: false, minFilter: THREE.LinearFilter, colorSpace: THREE.SRGBColorSpace,
-    });
+  // Bake every species' impostor atlas (8 views around the tree, 4x2 grid).
+  async bake(renderer) {
+    for (const j of this._bakeJobs || []) {
+      try {
+        const tex = await this._bake(renderer, j.parts, j.R, j.Hh, j.cell);
+        j.mat.userData.u.tAtlas.value = tex;
+        j.sp.atlas = tex;
+      } catch (e) { console.warn('[trees] impostor bake failed', e); }
+    }
+    this._bakeJobs = null;
+  }
+
+  async _bake(renderer, parts, R, H, cell) {
+    // linear half-float target; converted to sRGB bytes on readback (no double encoding on either backend)
+    const rt = new THREE.RenderTarget(cell, cell, { samples: 4, generateMipmaps: false, type: THREE.HalfFloatType });
     const sc = new THREE.Scene();
     for (const p of parts) sc.add(new THREE.Mesh(p.geometry, p.material));
     sc.add(new THREE.HemisphereLight(0xffffff, 0x8a8a7a, 2.3));
@@ -216,39 +203,41 @@ export class TreeSystem {
     cam.add(key);
     sc.add(cam);
     const prevTarget = renderer.getRenderTarget();
-    const prevAuto = renderer.autoClear;
     const prevClear = renderer.getClearColor(new THREE.Color());
     const prevAlpha = renderer.getClearAlpha();
     const prevShadow = renderer.shadowMap.enabled;
-    renderer.setRenderTarget(rt);
+    const prevTM = renderer.toneMapping;
+    renderer.shadowMap.enabled = false;
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x2c3a22, 0);
-    renderer.autoClear = false;
-    rt.scissorTest = false;
-    renderer.clear();
-    rt.scissorTest = true;
+    BAKING.value = 1;
+    const w = cell * 4, h = cell * 2;
+    const px = new Uint8Array(w * h * 4);
+    // WebGPU reads rows top-down, WebGL bottom-up; the atlas wants row 0 = the tree's base
+    const flip = !!renderer.backend.isWebGPUBackend;
     for (let k = 0; k < FRAMES; k++) {
       const a = (k / FRAMES) * Math.PI * 2;
       cam.position.set(Math.sin(a) * 60, 0, Math.cos(a) * 60);
       cam.lookAt(0, 0, 0);
-      const col = k % 4, row = Math.floor(k / 4);
-      rt.viewport.set(col * cell, row * cell, cell, cell);
-      rt.scissor.set(col * cell, row * cell, cell, cell);
-      renderer.setRenderTarget(rt); // re-bind so the new viewport/scissor take effect
+      cam.updateMatrixWorld();
+      renderer.setRenderTarget(rt);
+      renderer.clear();
       renderer.render(sc, cam);
+      const raw = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, cell, cell);
+      const img = toSRGB8(raw);
+      const col = k % 4, row = Math.floor(k / 4);
+      for (let y = 0; y < cell; y++) {
+        const sy = flip ? cell - 1 - y : y;
+        px.set(img.subarray(sy * cell * 4, (sy + 1) * cell * 4), ((row * cell + y) * w + col * cell) * 4);
+      }
     }
-    rt.scissorTest = false;
-    rt.viewport.set(0, 0, cell * 4, cell * 2);
-    rt.scissor.set(0, 0, cell * 4, cell * 2);
+    BAKING.value = 0;
     renderer.setRenderTarget(prevTarget);
-    renderer.autoClear = prevAuto;
     renderer.setClearColor(prevClear, prevAlpha);
     renderer.shadowMap.enabled = prevShadow;
-    // Read back and re-upload as a regular texture: reliable mipmaps, and transparent
-    // texels get their neighbours' colour so distant foliage has no dark fringes.
-    const w = cell * 4, h = cell * 2;
-    const px = new Uint8Array(w * h * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+    renderer.toneMapping = prevTM;
     rt.dispose();
+    // transparent texels get their neighbours' colour so distant foliage has no dark fringes
     for (let pass = 0; pass < 4; pass++) {
       const src = px.slice();
       for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -267,32 +256,32 @@ export class TreeSystem {
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = 4;
     tex.needsUpdate = true;
-    return { texture: tex };
+    return tex;
   }
 
   setSunset(dir) {
     for (const m of this.impostorMats || []) {
-      m.uniforms.uSunDir.value.copy(dir);
-      m.uniforms.uAmb.value = 0.5;
-      m.uniforms.uSunI.value = 0.85;
-      m.uniforms.uSunCol.value.set(1.0, 0.66, 0.42);
+      m.userData.u.uSunDir.value.copy(dir);
+      m.userData.u.uAmb.value = 0.5;
+      m.userData.u.uSunI.value = 0.85;
+      m.userData.u.uSunCol.value.set(1.0, 0.66, 0.42);
     }
   }
 
   setDay() {
     for (const m of this.impostorMats || []) {
-      m.uniforms.uAmb.value = 0.62;
-      m.uniforms.uSunI.value = 0.75;
-      m.uniforms.uSunCol.value.set(1.0, 0.86, 0.66);
+      m.userData.u.uAmb.value = 0.62;
+      m.userData.u.uSunI.value = 0.75;
+      m.userData.u.uSunCol.value.set(1.0, 0.86, 0.66);
     }
   }
 
   // moonlit impostors (Chapter III)
   setNight() {
     for (const m of this.impostorMats || []) {
-      m.uniforms.uAmb.value = 0.32;
-      m.uniforms.uSunI.value = 0.85;
-      m.uniforms.uSunCol.value.set(0.55, 0.68, 1.0);
+      m.userData.u.uAmb.value = 0.32;
+      m.userData.u.uSunI.value = 0.85;
+      m.userData.u.uSunCol.value.set(0.55, 0.68, 1.0);
     }
   }
 
@@ -315,6 +304,12 @@ export class TreeSystem {
     const T = this.trees, M = this.mats, sph = this._sph, fr = this._frustum;
     const put = (L, i, t, fade) => {
       const j = L.count++;
+      if (L.imp) {
+        const A = L.iA.array, B = L.iB.array;
+        A[j * 4] = t.x; A[j * 4 + 1] = t.y; A[j * 4 + 2] = t.z; A[j * 4 + 3] = t.s;
+        B[j * 4] = t.ry; B[j * 4 + 1] = t.c; B[j * 4 + 2] = fade;
+        return;
+      }
       const a = L.matAttr.array, o = i * 16, p = j * 16;
       for (let k = 0; k < 16; k++) a[p + k] = M[o + k];
       L.colAttr.array[j * 3] = t.c; L.colAttr.array[j * 3 + 1] = t.c; L.colAttr.array[j * 3 + 2] = t.c;
@@ -342,6 +337,12 @@ export class TreeSystem {
     }
     for (const k in this.species) {
       for (const L of this.species[k].lods) {
+        if (L.imp) {
+          L.iA.needsUpdate = true; L.iB.needsUpdate = true;
+          L.geo.instanceCount = L.count;
+          L.meshes[0].visible = L.count > 0;
+          continue;
+        }
         L.matAttr.needsUpdate = true;
         L.colAttr.needsUpdate = true;
         L.fadeAttr.needsUpdate = true;

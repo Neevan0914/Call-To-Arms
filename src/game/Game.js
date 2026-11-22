@@ -40,9 +40,9 @@ const MODEL_MAP = {
 };
 
 const QUALITY = {
-  high: { pr: 1.5, grass: 140000, shadow: 'high' },
-  medium: { pr: 1.0, grass: 80000, shadow: 'medium' },
-  low: { pr: 0.75, grass: 30000, shadow: 'low' },
+  high: { pr: 1.5, grass: 200000, shadow: 'high' },
+  medium: { pr: 1.0, grass: 120000, shadow: 'medium' },
+  low: { pr: 0.75, grass: 45000, shadow: 'low' },
 };
 const DIFF = {
   easy: { damageScale: 0.55, enemyAccuracy: 0.65 },
@@ -83,11 +83,16 @@ export class Game {
 
   async init(progress) {
     const Q = QUALITY[this.settings.quality];
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false }));
+    // WebGPU renderer (falls back to WebGL 2 automatically where WebGPU is unavailable)
+    const forceGL = new URLSearchParams(location.search).has('webgl');
+    const renderer = (this.renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', forceWebGL: forceGL }));
+    await renderer.init();
+    console.log('[renderer]', renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2 fallback');
+    renderer.onDeviceLost = (info) => console.error('[renderer] GPU device lost:', info && (info.reason + ' ' + info.message));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // filtered with shadow.radius
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.95;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -98,7 +103,7 @@ export class Game {
     this.camera.position.set(0, 30, 30);
 
     progress(0.05, 'Weaving textures…'); await nextFrame();
-    const aniso = renderer.capabilities.getMaxAnisotropy();
+    const aniso = renderer.getMaxAnisotropy();
     this.T = generateTextures(Math.min(8, aniso));
 
     progress(0.12, 'Loading models…'); await nextFrame();
@@ -127,10 +132,12 @@ export class Game {
     const daySky = this.skies.day || {};
     this.atmo = new Atmosphere(this.scene, renderer, Q.shadow, this.camera, { sky: tex.sky, hdr: tex.hdr, sunU: daySky.sunU ?? 0.5, sunEl: daySky.sunEl ?? 26.5 });
     SUN_UNIFORMS.uSunDir.value.copy(this.atmo.sunDir);
+    this.atmo.baseH = this.terrain.clearH - 3; // valley mist pools below the clearing
 
     progress(0.5, 'Growing the Thornwood…'); await nextFrame();
     this.vegetation = new Vegetation(this.scene, this.terrain, this.physics, this.T, this.settings.quality, this.assets, renderer, this.atmo.sunDir);
-    this.grass = new Grass(this.scene, this.terrain, Q.grass);
+    this.grass = new Grass(this.scene, this.terrain, Q.grass, { ground: tex.ground, macro: this.T.macro });
+    if (this.vegetation.treeSystem) await this.vegetation.treeSystem.bake(renderer);
 
     progress(0.62, 'Raising Fort Velmar…'); await nextFrame();
     this.fort = new Fort(this.scene, this.terrain, this.physics, this.T);
@@ -174,7 +181,7 @@ export class Game {
     progress(0.86, 'Compiling shaders…'); await nextFrame();
     this.atmo.setupScene(this.scene);
     this.rig.update(0.016, 0.016);
-    try { renderer.compile(this.scene, this.camera); } catch (e) { /* */ }
+    try { await renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn('[compile]', e); }
     this.post.render(0.016);
     this.effects.setScale(renderer, this.camera);
 
@@ -183,7 +190,7 @@ export class Game {
       if (!locked && this.started && !this.ended && !this.paused) this.setPaused(true);
     };
     progress(1, 'Ready');
-    this.clock = new THREE.Clock();
+    this.clock = { last: performance.now(), getDelta() { const n = performance.now(), d = (n - this.last) / 1000; this.last = n; return d; } };
     renderer.setAnimationLoop(() => this.frame());
   }
 

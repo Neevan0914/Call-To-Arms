@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { uniform, positionGeometry, sin, cos, abs, vec3, normalize, transformNormalToView } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
 import { FORT } from './terrain.js';
@@ -52,7 +53,7 @@ export class Fort {
     const y0 = opts.y0 ?? terrain.fortH;
     this.center = new THREE.Vector3(cx, y0, cz);
     this.y0 = y0;
-    this.uniforms = { uTime: { value: 0 } };
+    this.uniforms = { uTime: uniform(0) };
     const rnd = mulberry32(4242);
 
     const rep = (t, x, y) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(x, y); return c; };
@@ -479,32 +480,19 @@ export class Fort {
   _makeFlag(texture, w, h) {
     const g = new THREE.PlaneGeometry(w, h, 32, 18);
     g.translate(w / 2, 0, 0);
-    const mat = new THREE.MeshStandardMaterial({ map: texture, side: THREE.DoubleSide, roughness: 0.9 });
-    const uni = this.uniforms;
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = uni.uTime;
-      sh.uniforms.uW = { value: w };
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uW;')
-        .replace('#include <beginnormal_vertex>', `
-          float fx = position.x / uW;
-          float ph = position.x * (6.0 / uW) - uTime * 5.2 + position.y * 0.5;
-          float amp = 0.11 * uW * fx;
-          float wave = sin(ph) * amp + sin(ph * 2.1 + 1.3) * amp * 0.25;
-          float dzdx = cos(ph) * (6.0 / uW) * amp + sin(ph) * 0.11 + cos(ph * 2.1 + 1.3) * 2.1 * (6.0 / uW) * amp * 0.25;
-          float dzdy = cos(ph) * 0.5 * amp;
-          vec3 objectNormal = normalize(vec3(-dzdx, -dzdy, 1.0));
-        `)
-        .replace('#include <begin_vertex>', `
-          vec3 transformed = vec3(position);
-          transformed.z += wave;
-          transformed.y -= fx * fx * 0.12 * uW;
-          transformed.x -= abs(wave) * 0.15;
-        `);
-    };
+    const mat = new THREE.MeshStandardNodeMaterial({ map: texture, side: THREE.DoubleSide, roughness: 0.9 });
+    const t = this.uniforms.uTime;
+    const p = positionGeometry;
+    const fx = p.x.div(w);
+    const ph = p.x.mul(6.0 / w).sub(t.mul(5.2)).add(p.y.mul(0.5));
+    const amp = fx.mul(0.11 * w);
+    const wave = sin(ph).mul(amp).add(sin(ph.mul(2.1).add(1.3)).mul(amp).mul(0.25));
+    const dzdx = cos(ph).mul(6.0 / w).mul(amp).add(sin(ph).mul(0.11)).add(cos(ph.mul(2.1).add(1.3)).mul(2.1 * 6.0 / w).mul(amp).mul(0.25));
+    const dzdy = cos(ph).mul(0.5).mul(amp);
+    mat.positionNode = vec3(p.x.sub(abs(wave).mul(0.15)), p.y.sub(fx.mul(fx).mul(0.12 * w)), p.z.add(wave));
+    mat.normalNode = transformNormalToView(normalize(vec3(dzdx.negate(), dzdy.negate(), 1.0)));
     const m = new THREE.Mesh(g, mat);
     m.castShadow = true;
-    m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
     return m;
   }
 

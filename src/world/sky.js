@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
-import { CSM } from 'three/addons/csm/CSM.js';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
+import {
+  Fn, float, vec3, uniform, positionWorld, cameraPosition, length, max, min, abs, exp, pow, dot, mix, select, fog,
+} from 'three/tsl';
 
 // Average colour of the panorama just above the horizon, looking away from the sun
 // (where most of the fogged distance is seen), in linear space.
-function horizonColor(img, sunDir, rotY) {
+function horizonColor(img) {
   try {
     const w = 256, h = 128;
     const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -19,20 +21,19 @@ function horizonColor(img, sunDir, rotY) {
   }
 }
 
-// Golden early-morning atmosphere: physical sky, IBL from the sky, warm sun with
-// a texel-snapped shadow frustum that follows the focus point, and haze.
+// Atmosphere: painted sky panorama + image-based light, a warm sun with cascaded shadows,
+// and an atmospheric fog model (distance haze + low-lying height fog that pools in the
+// valleys, with sun-coloured in-scattering when you look toward the light).
 export class Atmosphere {
   constructor(scene, renderer, quality, camera, { sky: skyTex = null, hdr = null, sunU = 0.5, sunEl = 26.5 } = {}) {
     this.scene = scene;
     this.camera = camera;
-    // the light comes from where the panorama's sun is painted (elevation), at our world azimuth
     const elevation = sunEl, azimuth = 128;
     this.sunU = sunU;
     const phi = THREE.MathUtils.degToRad(90 - elevation);
     const theta = THREE.MathUtils.degToRad(azimuth);
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
     this.fogColor = new THREE.Color(0x9fb0b4);
     if (skyTex) {
       // Painted panorama (asset pack). Rotate it so its sun (+X in the image) sits at our sun.
@@ -43,37 +44,18 @@ export class Atmosphere {
       const rotY = (sunU - 0.5) * Math.PI * 2 - Math.atan2(this.sunDir.z, this.sunDir.x);
       scene.backgroundRotation.set(0, rotY, 0);
       scene.environmentRotation.set(0, rotY, 0);
-      this.fogColor.copy(horizonColor(skyTex.image, this.sunDir, rotY));
+      this.fogColor.copy(horizonColor(skyTex.image));
       if (hdr) {
         hdr.mapping = THREE.EquirectangularReflectionMapping;
-        scene.environment = pmrem.fromEquirectangular(hdr).texture;
-        scene.environmentIntensity = 0.78;
+        scene.environment = hdr; // pre-filtered (PMREM) by the renderer
+        scene.environmentIntensity = 0.55;
       } else {
-        scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+        scene.environment = skyTex;
         scene.environmentIntensity = 0.5;
       }
-      this.sky = null;
     } else {
-      const sky = new Sky();
-      sky.scale.setScalar(900);
-      const u = sky.material.uniforms;
-      u.turbidity.value = 3.2;
-      u.rayleigh.value = 2.2;
-      u.mieCoefficient.value = 0.004;
-      u.mieDirectionalG.value = 0.86;
-      u.sunPosition.value.copy(this.sunDir);
-      this.sky = sky;
-      scene.add(sky);
-      // Environment lighting from the sky
-      const envScene = new THREE.Scene();
-      const sky2 = new Sky();
-      sky2.scale.setScalar(900);
-      for (const k of Object.keys(u)) sky2.material.uniforms[k].value = u[k].value;
-      envScene.add(sky2);
-      scene.environment = pmrem.fromScene(envScene, 0, 0.1, 1000).texture;
-      scene.environmentIntensity = 0.42;
+      scene.background = new THREE.Color(0x9fb0b4);
     }
-    pmrem.dispose();
 
     this.sun = new THREE.DirectionalLight(0xffdcb2, 3.9);
     this.sun.castShadow = true;
@@ -81,41 +63,78 @@ export class Atmosphere {
     const cam = this.sun.shadow.camera;
     cam.left = -this.shadowExtent; cam.right = this.shadowExtent;
     cam.top = this.shadowExtent; cam.bottom = -this.shadowExtent;
-    cam.near = 1; cam.far = 400;
+    cam.near = 1; cam.far = 900;
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.045;
+    this.quality = quality;
     this.setShadowQuality(quality);
-    // Cascaded shadow maps on medium/high: crisp shadows near the player and tree
-    // shadows that reach far into the distance. Low keeps a single follow-cam map.
+    scene.add(this.sun);
+    scene.add(this.sun.target);
+    // Cascaded shadows on medium/high: crisp near the player, tree shadows far into the distance.
     this.csm = null;
     if (camera && quality !== 'low') {
       const high = quality === 'high';
-      this.csm = new CSM({
-        camera, parent: scene, cascades: high ? 3 : 2, maxFar: high ? 190 : 120, mode: 'practical',
-        shadowMapSize: high ? 2048 : 1536, lightDirection: this.sunDir.clone().negate(), lightIntensity: 3.9,
-        lightNear: 1, lightFar: 700, lightMargin: 180, shadowBias: -0.00015,
-      });
+      this.sun.shadow.mapSize.setScalar(high ? 2048 : 1536);
+      this.sun.shadow.bias = -0.00015;
+      this.sun.shadow.normalBias = 0.05;
+      this.sun.shadow.radius = 2;
+      this.csm = new CSMShadowNode(this.sun, { cascades: 3, maxFar: high ? 220 : 140, mode: 'practical', lightMargin: 180 });
       this.csm.fade = true;
-      for (const l of this.csm.lights) {
-        l.color.set(0xffdcb2);
-        l.shadow.normalBias = 0.05;
-        l.shadow.radius = 2;
-      }
-      this._csmMats = new Set();
-    } else {
-      scene.add(this.sun);
-      scene.add(this.sun.target);
+      this.sun.shadow.shadowNode = this.csm;
     }
 
-    this.hemi = new THREE.HemisphereLight(0xbfd6ee, 0x5e4c32, skyTex ? 1.0 : 0.7); // sky fill + warm ground bounce
+    this.hemi = new THREE.HemisphereLight(0xbfd6ee, 0x5e4c32, skyTex ? 0.8 : 0.7); // sky fill + warm ground bounce
     scene.add(this.hemi);
 
+    // Fog: scene.fog stays as the tunable (colour, density) other code reads/writes;
+    // the actual shading is the node below.
     scene.fog = new THREE.FogExp2(this.fogColor, 0.0037);
-
-    // light-space basis for texel snapping
-    this._right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
-    this._up = new THREE.Vector3().crossVectors(this.sunDir, this._right).normalize();
+    this.fogU = {
+      color: uniform(new THREE.Color()), density: uniform(0.0037),
+      heightD: uniform(0.0012), falloff: uniform(0.13), baseH: uniform(0),
+      sunDir: uniform(this.sunDir.clone()), sunCol: uniform(new THREE.Color(1.0, 0.8, 0.55)), sunAmt: uniform(0.45),
+    };
+    if (!new URLSearchParams(location.search).has('nofog')) scene.fogNode = this._fogNode();
     this._c = new THREE.Vector3();
+    this._placeSun(new THREE.Vector3());
+  }
+
+  // fog amount (0..1) for a world position: exp2 distance haze + integrated height fog
+  fogFactorAt(P) {
+    const U = this.fogU;
+    return Fn(() => {
+      const toP = P.sub(cameraPosition);
+      const dist = length(toP);
+      const dd = U.density.mul(dist);
+      // height fog: density falls off exponentially above baseH; integrate along the view ray
+      const x = U.falloff.mul(toP.y);
+      const ratio = select(abs(x).greaterThan(1e-3), float(1).sub(exp(x.negate())).div(x), float(1).sub(x.mul(0.5)));
+      const hd = U.heightD.mul(exp(U.falloff.mul(cameraPosition.y.sub(U.baseH)).negate())).mul(ratio).mul(dist);
+      return float(1).sub(exp(dd.mul(dd).add(min(hd, 6.0)).negate()));
+    })();
+  }
+
+  // fog colour: horizon colour, warmed by sunlight scattering when looking toward the sun
+  fogColorAt(P) {
+    const U = this.fogU;
+    return Fn(() => {
+      const toP = P.sub(cameraPosition);
+      const dir = toP.div(max(length(toP), 1e-3));
+      const s = max(dot(dir, U.sunDir), 0.0);
+      const scatter = pow(s, 6.0).mul(0.7).add(pow(s, 32.0).mul(0.6)).mul(U.sunAmt);
+      return mix(U.color, U.sunCol, min(scatter, 0.85));
+    })();
+  }
+
+  _fogNode() {
+    return fog(this.fogColorAt(positionWorld), this.fogFactorAt(positionWorld));
+  }
+
+  _placeSun(focus) {
+    this.sun.target.position.copy(focus);
+    this.sun.position.copy(focus).addScaledVector(this.sunDir, 300);
+    this.sun.target.updateMatrixWorld();
+    this.sun.updateMatrixWorld();
   }
 
   // Chapter III: night under the ringed planet. Moonlight keeps the sun's direction (so
@@ -127,25 +146,24 @@ export class Atmosphere {
         bg: scene.background, bgI: scene.backgroundIntensity, bgRot: scene.backgroundRotation.clone(), envRot: scene.environmentRotation.clone(),
         env: scene.environment, envI: scene.environmentIntensity, fog: this.fogColor.clone(), fogD: scene.fog.density,
         hemi: [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.hemi.intensity],
-        sun: [this.sun.color.clone(), this.sun.intensity],
-        csm: this.csm ? this.csm.lights.map((l) => [l.color.clone(), l.intensity]) : null,
+        sun: [this.sun.color.clone(), this.sun.intensity], heightD: this.fogU.heightD.value, sunAmt: this.fogU.sunAmt.value,
       };
     }
+    nightTex.mapping = THREE.EquirectangularReflectionMapping;
     scene.background = nightTex;
     scene.backgroundIntensity = 1.0;
     scene.backgroundRotation.set(0, 0, 0);
     scene.environmentRotation.set(0, 0, 0);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(nightTex).texture;
-    pmrem.dispose();
+    scene.environment = nightTex;
     scene.environmentIntensity = 3.6;
     this.fogColor.set(0x1f3361);
     scene.fog.color.copy(this.fogColor);
     scene.fog.density = 0.0040;
+    this.fogU.heightD.value = 0.003; // moonlit ground mist
+    this.fogU.sunAmt.value = 0.25;
+    this.fogU.sunCol.value.set(0.35, 0.45, 0.8);
     this.hemi.color.set(0x8aa4ea); this.hemi.groundColor.set(0x363e54); this.hemi.intensity = 2.5;
-    const moon = new THREE.Color(0xa8c0ff);
-    this.sun.color.copy(moon); this.sun.intensity = 2.8;
-    if (this.csm) for (const l of this.csm.lights) { l.color.copy(moon); l.intensity = 2.8; }
+    this.sun.color.set(0xa8c0ff); this.sun.intensity = 2.8;
     this.night = true;
   }
 
@@ -161,23 +179,15 @@ export class Atmosphere {
     const rotY = (sunU - 0.5) * Math.PI * 2 - Math.atan2(skyDirNoClamp.z, skyDirNoClamp.x);
     scene.background = ldr; scene.backgroundIntensity = 1.15;
     scene.backgroundRotation.set(0, rotY, 0); scene.environmentRotation.set(0, rotY, 0);
-    if (hdr) {
-      hdr.mapping = THREE.EquirectangularReflectionMapping;
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromEquirectangular(hdr).texture;
-      pmrem.dispose();
-    }
+    if (hdr) { hdr.mapping = THREE.EquirectangularReflectionMapping; scene.environment = hdr; }
     scene.environmentIntensity = envI;
-    this.fogColor.copy(horizonColor(ldr.image, this.sunDir, rotY));
+    this.fogColor.copy(horizonColor(ldr.image));
     scene.fog.color.copy(this.fogColor); scene.fog.density = fogD;
+    this.fogU.sunCol.value.set(sunColor).multiplyScalar(1.2);
+    this.fogU.sunAmt.value = 0.85; // the low sun lights up the haze
+    this.fogU.heightD.value = 0.0018;
     this.hemi.color.set(hemi[0]); this.hemi.groundColor.set(hemi[1]); this.hemi.intensity = hemi[2];
     this.sun.color.set(sunColor); this.sun.intensity = sunI;
-    if (this.csm) {
-      this.csm.lightDirection.copy(this.sunDir).negate();
-      for (const l of this.csm.lights) { l.color.set(sunColor); l.intensity = sunI; }
-    }
-    this._right.crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
-    this._up.crossVectors(this.sunDir, this._right).normalize();
   }
 
   // back to the morning sky (Chapter IV)
@@ -188,52 +198,46 @@ export class Atmosphere {
     scene.backgroundRotation.copy(d.bgRot); scene.environmentRotation.copy(d.envRot);
     scene.environment = d.env; scene.environmentIntensity = d.envI;
     this.fogColor.copy(d.fog); scene.fog.color.copy(d.fog); scene.fog.density = d.fogD;
+    this.fogU.heightD.value = d.heightD; this.fogU.sunAmt.value = d.sunAmt;
+    this.fogU.sunCol.value.set(1.0, 0.8, 0.55);
     this.hemi.color.copy(d.hemi[0]); this.hemi.groundColor.copy(d.hemi[1]); this.hemi.intensity = d.hemi[2];
     this.sun.color.copy(d.sun[0]); this.sun.intensity = d.sun[1];
-    if (this.csm && d.csm) this.csm.lights.forEach((l, i) => { l.color.copy(d.csm[i][0]); l.intensity = d.csm[i][1]; });
     this.night = false;
   }
 
   setShadowQuality(q) {
+    if (this.csm) return; // cascades are sized at creation
     const size = q === 'high' ? 4096 : q === 'medium' ? 2048 : 1024;
     this.sun.shadow.mapSize.set(size, size);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     this.sun.shadow.radius = q === 'low' ? 1 : 2;
   }
 
-  // Enable cascaded shadows on a lit material, keeping any existing shader hooks.
-  setupMaterial(mat) {
-    if (!this.csm || this._csmMats.has(mat) || !mat.isMaterial) return;
-    if (!(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
-    this._csmMats.add(mat);
-    const prev = mat.onBeforeCompile;
-    const prevKey = mat.customProgramCacheKey();
-    this.csm.setupMaterial(mat);
-    const hook = mat.onBeforeCompile;
-    mat.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); hook.call(this, sh, r); };
-    mat.customProgramCacheKey = () => prevKey + '|csm';
-    mat.needsUpdate = true;
-  }
-
-  setupScene(root) {
-    if (!this.csm) return;
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => this.setupMaterial(m));
-    });
-  }
+  // (WebGL-era hooks: node materials get cascaded shadows automatically)
+  setupMaterial() {}
+  setupScene() {}
 
   update(camera, focus) {
-    if (this.sky) this.sky.position.copy(camera.position);
+    const fu = this.fogU, f = this.scene.fog;
+    fu.color.value.copy(f.color);
+    fu.density.value = f.density;
+    fu.sunDir.value.copy(this.sunDir);
+    fu.baseH.value = this.baseH ?? 0;
     if (this.csm) {
-      if (camera.fov !== this._fov || camera.aspect !== this._aspect) {
+      this._placeSun(focus);
+      if (this.csm.camera && (camera.fov !== this._fov || camera.aspect !== this._aspect)) {
         this._fov = camera.fov; this._aspect = camera.aspect;
         this.csm.updateFrustums();
       }
-      this.csm.update();
       return;
     }
+    // single follow-cam shadow map with texel snapping (low quality)
+    if (!this._right) {
+      this._right = new THREE.Vector3();
+      this._up = new THREE.Vector3();
+    }
+    this._right.crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
+    this._up.crossVectors(this.sunDir, this._right).normalize();
     const texel = (this.shadowExtent * 2) / this.sun.shadow.mapSize.x;
     const a = Math.round(focus.dot(this._right) / texel) * texel;
     const b = Math.round(focus.dot(this._up) / texel) * texel;
@@ -242,5 +246,6 @@ export class Atmosphere {
     this.sun.target.position.copy(this._c);
     this.sun.position.copy(this._c).addScaledVector(this.sunDir, 200);
     this.sun.target.updateMatrixWorld();
+    this.sun.updateMatrixWorld();
   }
 }
