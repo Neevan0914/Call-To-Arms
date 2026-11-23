@@ -184,8 +184,8 @@ export class Atmosphere {
     this.fogColor.copy(horizonColor(ldr.image));
     scene.fog.color.copy(this.fogColor); scene.fog.density = fogD;
     this.fogU.sunCol.value.set(sunColor).multiplyScalar(1.2);
-    this.fogU.sunAmt.value = 0.85; // the low sun lights up the haze
-    this.fogU.heightD.value = 0.0018;
+    this.fogU.sunAmt.value = 0.62; // the low sun lights up the haze
+    this.fogU.heightD.value = 0.0014;
     this.hemi.color.set(hemi[0]); this.hemi.groundColor.set(hemi[1]); this.hemi.intensity = hemi[2];
     this.sun.color.set(sunColor); this.sun.intensity = sunI;
   }
