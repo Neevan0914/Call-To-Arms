@@ -92,7 +92,7 @@ export class Atmosphere {
     this.fogU = {
       color: uniform(new THREE.Color()), density: uniform(0.0037),
       heightD: uniform(0.0012), falloff: uniform(0.13), baseH: uniform(0),
-      sunDir: uniform(this.sunDir.clone()), sunCol: uniform(new THREE.Color(1.0, 0.8, 0.55)), sunAmt: uniform(0.45),
+      sunDir: uniform(this.sunDir.clone()), sunCol: uniform(new THREE.Color(1.0, 0.8, 0.55)), sunAmt: uniform(0.36),
     };
     if (!new URLSearchParams(location.search).has('nofog')) scene.fogNode = this._fogNode();
     this._c = new THREE.Vector3();

@@ -94,7 +94,7 @@ export class Game {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap; // filtered with shadow.radius
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.95;
+    renderer.toneMappingExposure = 1.05;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.container.appendChild(renderer.domElement);
 
@@ -220,7 +220,7 @@ export class Game {
     this.post.world.rayScale = 1;
     this.effects.setDay();
     this.audio.setDay();
-    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.toneMappingExposure = 1.05;
   }
 
   // Chapter IV: the walk home at sunset, the sun low in the west ahead of you
