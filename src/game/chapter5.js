@@ -702,12 +702,17 @@ export const ChapterFive = {
       await this.wait(1.6);
       // when the smoke thins: the rifle is gone too, and a casing stands on the stone
       if (rifle && rifle.parent) g.scene.remove(rifle);
+      // a flat stone where he knelt, and on it, standing on its end, a brass casing
+      const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.16, 9), g.fort.mats.stone);
+      stone.position.copy(casingAt).add(V(0, 0.04, 0)); stone.rotation.set(0.04, 0.7, -0.03); stone.scale.set(1, 1, 0.8);
+      stone.castShadow = true; stone.receiveShadow = true;
+      g.scene.add(stone);
       this.casing = buildCasing();
-      this.casing.position.copy(casingAt).add(V(0, 0.02, 0));
+      this.casing.position.copy(casingAt).add(V(0, 0.12, 0));
       g.scene.add(this.casing);
       this.casingAt = casingAt;
       const cp = casingAt.clone();
-      this.shot((t, o) => { o.pos.copy(cp).add(V(0.5 - t * 0.2, 0.22, 0.6)); o.look.copy(cp).add(V(0, 0.06, 0)); o.fov = 24; }, 5.5);
+      this.shot((t, o) => { o.pos.copy(cp).add(V(0.55 - t * 0.2, 0.32, 0.65)); o.look.copy(cp).add(V(0, 0.16, 0)); o.fov = 24; }, 5.5);
       await this.wait(4.2);
       this.shot((t, o) => { o.look.copy(this.faceCam(p, o.pos, 1.2, -0.3, 0.02)); o.fov = 32; }, 4);
       await this.say('You', '(Gone. Like he was never here.)', 3.0, { color: COL.you, italic: true, voice: 'youThought', delivery: 'thought', speak: false });
