@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { buildRifle } from './weapons.js';
+import { uniform, materialColor, positionWorld, smoothstep, mix, vec4, vec3, float } from 'three/tsl';
 
 // The Ghost: a Kharzan marksman the whole front tells stories about. Built on the regular
 // soldier model, then dressed so he reads differently from any other figure at a distance:
-// a weathered peaked cap, a wool scarf over the lower face (no one knows what he looks
-// like), a ragged ash-grey shroud over the shoulders and back, and a scoped rifle wrapped
-// in strips of the same cloth.
+// a weathered peaked cap worn low, its visor throwing his whole face into shadow (no one
+// knows what he looks like), a ragged ash-grey shroud over the shoulders and back, and a
+// scoped rifle wrapped in strips of the same cloth.
 
 let MATS = null;
 function ghostMaterials() {
@@ -36,7 +37,6 @@ function ghostMaterials() {
   tex.anisotropy = 4;
   MATS = {
     shroud: new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }),
-    scarf: new THREE.MeshStandardMaterial({ map: tex, color: 0x777268, roughness: 1, side: THREE.DoubleSide }),
     cap: new THREE.MeshStandardMaterial({ color: 0x2c302b, roughness: 0.9 }),
     leather: new THREE.MeshStandardMaterial({ color: 0x15120f, roughness: 0.45, metalness: 0.1 }),
     brass: new THREE.MeshStandardMaterial({ color: 0x77705a, roughness: 0.5, metalness: 0.7 }),
@@ -52,8 +52,32 @@ const mesh = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scl);
   m.castShadow = true; m.receiveShadow = true;
+  m.userData.ghostKit = true;
   return m;
 };
+
+// The face under the visor: everything on his own body from just below the chin up is
+// darkened, as if the cap's shadow swallows it whatever the light does. His materials are
+// cloned so other soldiers sharing the model are untouched.
+function shadowFace(h) {
+  const headY = uniform(0).onRenderUpdate(() => { h.head.updateWorldMatrix(true, false); return h.head.matrixWorld.elements[13]; });
+  const dark = smoothstep(headY.sub(0.2), headY.sub(0.13), positionWorld.y);
+  const k = mix(float(1), float(0.045), dark);
+  const done = new Map();
+  h.root.traverse((o) => {
+    if (!o.isMesh || o.userData.ghostKit) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const out = mats.map((m) => {
+      if (!done.has(m)) {
+        const c = m.clone();
+        c.colorNode = materialColor.mul(vec4(vec3(k), 1));
+        done.set(m, c);
+      }
+      return done.get(m);
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+  });
+}
 
 // Dress a Humanoid as the Ghost. Returns the pieces (the cap can be knocked off later).
 export function dressGhost(h) {
@@ -70,12 +94,6 @@ export function dressGhost(h) {
   cap.add(mesh(new THREE.TorusGeometry(0.118, 0.005, 4, 22), M.leather, [0, 0.05, 0], [Math.PI / 2, 0, 0], [1, 1.08, 1])); // chin-strap band
   cap.rotation.x = 0.08; // pulled down at the front
   h.headgear.add(cap);
-  // ---- scarf: over the mouth and nose, wound round the neck, tails at the back ----
-  const scarf = new THREE.Group();
-  scarf.add(mesh(new THREE.CylinderGeometry(0.114, 0.108, 0.085, 20, 1, true), M.scarf, [0, -0.045, 0.012], [0.08, 0, 0], [1, 1, 1.12]));
-  scarf.add(mesh(new THREE.TorusGeometry(0.098, 0.03, 6, 18), M.scarf, [0, -0.105, -0.004], [Math.PI / 2 - 0.15, 0, 0], [1.05, 1.15, 1]));
-  for (const [sx, rz] of [[0.03, 0.12], [-0.02, -0.08]]) scarf.add(mesh(new THREE.PlaneGeometry(0.06, 0.24), M.scarf, [sx, -0.2, -0.105], [0.25, 0, rz]));
-  h.headgear.add(scarf);
   // ---- the shroud: a ragged cape over the shoulders and back, open at the front ----
   // a lathe profile from hem to collar: it hugs the neck, rounds over the shoulders, then falls
   const prof = [[0.37, -0.5], [0.34, -0.28], [0.31, -0.05], [0.29, 0.1], [0.265, 0.19], [0.22, 0.26], [0.16, 0.31], [0.1, 0.335]]
@@ -97,7 +115,8 @@ export function dressGhost(h) {
   // ---- field kit: ammunition pouches, a binocular case ----
   for (const sx of [-0.09, 0.09]) h.hips.add(mesh(new THREE.BoxGeometry(0.075, 0.06, 0.04), M.pouch, [sx, 0.07, 0.14]));
   h.hips.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.11, 8), M.pouch, [-0.2, 0.04, 0.02], [0, 0, 0.1]));
-  return { cap, scarf, shroud };
+  shadowFace(h);
+  return { cap, shroud };
 }
 
 // A scoped bolt-action rifle, its forend wrapped in strips of the shroud cloth.
