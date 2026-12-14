@@ -14,6 +14,8 @@ export const KFORT = { x: -215, z: 205, half: 30 };
 // Chapter III: Velmoran Command at Hollin Ridge (a second log fort, gate facing +z)
 export const HQ = { x: 240, z: 150, half: 32 };
 export const SPAWN = { x: 0, z: 0 };
+// Chapter V: the millpond in the hollow north of Kharsk Keep, where the Seventh draws water
+export const POND = { x: -219, z: 271, rx: 13, rz: 8.5 };
 export const BOUND = 360;
 
 // The dirt road: comes from the far west, passes ~65 m south of the clearing,
@@ -132,6 +134,13 @@ export class Terrain {
     this.kfortH = this.raw(KFORT.x, KFORT.z) + 0.8;
     this.hqH = this.raw(HQ.x, HQ.z) + 1.2;
     this.clearH = this.raw(SPAWN.x, SPAWN.z);
+    // water level: just under the lowest point of the pond's rim
+    let rim = Infinity;
+    for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * Math.PI * 2;
+      rim = Math.min(rim, this.baseHeight(POND.x + Math.cos(a) * POND.rx * 1.05, POND.z + Math.sin(a) * POND.rz * 1.05));
+    }
+    this.pondY = rim - 0.12;
     this._computePathHeights();
     this._computeField();
   }
@@ -263,6 +272,9 @@ export class Terrain {
   }
   kfortDist(x, z) { return Math.max(Math.abs(x - KFORT.x), Math.abs(z - KFORT.z)); }
 
+  // 1 at the pond's rim, 0 at its centre
+  pondDist(x, z) { return Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz); }
+
   baseHeight(x, z) {
     let h = this.raw(x, z);
     const fm = 1 - smoothstep(FORT.half + 6, FORT.half + 36, this.fortDist(x, z));
@@ -273,6 +285,9 @@ export class Terrain {
     if (hm > 0) h = lerp(h, this.hqH, hm);
     const dc = Math.hypot(x - SPAWN.x, z - SPAWN.z);
     h = lerp(h, this.clearH, (1 - smoothstep(8, 28, dc)) * 0.8);
+    // the millpond: a smooth bowl scooped out of the hollow
+    const pd = this.pondDist(x, z);
+    if (pd < 1.9) h -= 2.3 * (1 - smoothstep(0.15, 1.7, pd));
     return h;
   }
 
@@ -334,6 +349,13 @@ export class Terrain {
         this.splat[i * 3] = dirt;
         this.splat[i * 3 + 1] = forest * (1 - dirt) * 0.9;
         this.grassDensity[i] = (1 - dirt) * (1 - 0.55 * forest) * (fd < FORT.half - 1 ? 0.25 : 1);
+        // the millpond: no grass under water, mud along the waterline
+        if (this.pondY !== undefined && this.pondDist(x, z) < 2.2) {
+          const above = h - this.pondY;
+          const mud = (1 - smoothstep(0.1, 0.75, above)) * clamp(0.8 + this.noise.noise(x * 0.4, z * 0.4) * 0.3, 0, 1);
+          this.splat[i * 3] = Math.max(this.splat[i * 3], mud);
+          this.grassDensity[i] *= smoothstep(0.08, 0.5, above);
+        }
         // Kharsk Keep: a bare, trodden courtyard (and no grass through the cell floor)
         const kd = this.kfortDist(x, z);
         if (kd < KFORT.half + 2) {

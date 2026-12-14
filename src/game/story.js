@@ -5,6 +5,7 @@ import { rand, lerp, clamp, easeInOut, easeOut } from '../core/utils.js';
 import { ChapterTwo } from './chapter2.js';
 import { ChapterThree } from './chapter3.js';
 import { ChapterFour } from './chapter4.js';
+import { ChapterFive } from './chapter5.js';
 
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', officer: '#e2c06e', enemy: '#e08a7a', qm: '#b7c9e0' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -320,6 +321,7 @@ export class Story {
     if (from === 'road') { await this.chapterThree(); return; }
     if (from === 'hollin') { await this.chapterFour(); return; }
     if (from === 'duel') { await this.chapterFourFromRoad(); return; }
+    if (from === 'ghost') { const pp = new URLSearchParams(location.search).get('path'); await this.chapterFive(['warn', 'sealed', 'keep'].includes(pp) ? pp : 'warn'); return; }
     const order = ['intro', 'ambush', 'path', 'fort', 'welcome', 'defend'];
     let i = Math.max(0, order.indexOf(from));
     if (i > 0) this.jumpTo(order[i]);
@@ -979,7 +981,8 @@ export class Story {
     p.h.root.visible = true;
   }
 
-  showEnd({ chapter = null, title = null, sub = null, retry = false } = {}) {
+  // `next`: the path into Chapter V ('warn' | 'sealed' | 'keep'); shows "Continue to Chapter V"
+  showEnd({ chapter = null, title = null, sub = null, retry = false, next = null } = {}) {
     const g = this.g, p = g.player;
     const box = document.getElementById('endScreen');
     const rb = document.getElementById('btnRetryChoice');
@@ -987,8 +990,13 @@ export class Story {
       rb.classList.toggle('hidden', !retry);
       rb.onclick = () => { this.retryCamp().catch((e) => console.error(e)); };
     }
+    const cb = document.getElementById('btnContinue');
+    if (cb) {
+      cb.classList.toggle('hidden', !next);
+      cb.onclick = () => { cb.onclick = null; this.continueToFive(next).catch((e) => console.error(e)); };
+    }
     const tbc = box.querySelector('.tbc');
-    if (tbc) tbc.textContent = retry ? 'The story continues if you warn Hollin Ridge…' : 'To be continued…';
+    if (tbc) tbc.textContent = next ? (retry ? 'Or choose differently: warn Hollin Ridge and the story takes another road.' : '') : 'To be continued…';
     if (chapter) box.querySelector('.chapter').textContent = chapter;
     if (title) box.querySelector('.game-title').textContent = title;
     if (sub) box.querySelector('.end-sub').textContent = sub;
@@ -1007,4 +1015,4 @@ export class Story {
   }
 }
 
-Object.assign(Story.prototype, ChapterTwo, ChapterThree, ChapterFour);
+Object.assign(Story.prototype, ChapterTwo, ChapterThree, ChapterFour, ChapterFive);

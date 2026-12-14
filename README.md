@@ -1,4 +1,4 @@
-# Call To Arms — Chapters I–IV
+# Call To Arms — Chapters I–V
 
 A third-person 3D action game that runs in the browser (Three.js + WebGL2). There are
 no external assets: the terrain, forest, fort, soldiers, weapons, textures, flags,
@@ -81,6 +81,38 @@ Start straight at Chapter III with `?skip=road`. The two endings that stop here 
    the clearing, and the General is waiting at camp: he knows you broke his seal.
 
 Start straight at Chapter IV with `?skip=hollin` (or `?skip=duel` for the road back).
+
+## Story (Chapter V: *The Ghost*)
+
+Every road leads here. After Hollin Ridge held, after it burned with the sealed plans in a
+drawer, or after you kept the secret, the end screen offers **Continue to Chapter V**, and
+you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
+with the path you took.
+
+1. **Water.** The well is choked with ash. Corporal Hale sends you to the millpond in the
+   hollow behind the keep, and passes on a story: a Kharzan marksman the lads call **the
+   Ghost**. Nobody has seen his face. He leaves a brass casing standing on its end.
+2. **Across the water.** The birds go quiet. Someone is whistling. A man in a peaked cap,
+   scarf over his face and a ragged ash-grey shroud on his shoulders is filling his own
+   canteen on the far shore. *"I've heard about you."*
+3. **The fight.** He fights like no one else in the game:
+   - He shoots from cover, one patient shot at a time. Before every shot, his scope **glints**
+     and you hear the bolt click. Break line of sight, or keep moving, and he misses.
+   - After each shot he works the bolt. That's your window.
+   - He moves between nests under smoke. You'll hear his whistle where he settles.
+   - Get too close and he drives the rifle butt into you, then vanishes into smoke.
+   - At two-thirds health: *"You're persistent."* Every move is now covered by smoke.
+   - At one-third: *"You've earned my attention."* The shroud comes off, the whistling
+     stops, and he aims faster.
+   - An ammunition crate behind the log on the south slope refills your rifle rounds.
+4. **Not today.** Beaten, he isn't killed. Smoke, a whistle going over the ridge, and on
+   the stone where he knelt, a brass casing standing on its end.
+
+He remembers you. Die in the fight and he greets you with *"You again."* Meet him on a
+later playthrough and he'll know you from the start.
+
+Start straight at Chapter V with `?skip=ghost` (add `&path=sealed` or `&path=keep` for the
+other openings).
 
 ## Running it
 

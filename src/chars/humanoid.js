@@ -85,6 +85,11 @@ export const UNIFORMS = {
     tunic: 0x4f575b, trousers: 0x3c4348, puttee: null, tallBoots: 0x171513, boots: 0x171513, belt: 0x1d1a17,
     helmet: 'kharzan', helmetColor: 0x343a3e, tabs: 0xb4532a, armband: 0xb4532a, brass: 0x7d7d78, coat: true, gasmask: true,
   },
+  // Chapter V: the Ghost (no helmet, no insignia; his cap, scarf and shroud come from chars/ghost.js)
+  ghost: {
+    tunic: 0x3b403d, trousers: 0x33372f, puttee: null, tallBoots: 0x141210, boots: 0x141210, belt: 0x1d1a17,
+    helmet: 'none', hair: 0x1c1a18, tabs: 0x3b403d, brass: 0x6d6a5c, pack: false, canteen: true, dirty: true,
+  },
 };
 
 const SKINS = [0xe2b996, 0xd6a581, 0xc89069, 0xb07b52, 0xeec4a3, 0x9c6a45];

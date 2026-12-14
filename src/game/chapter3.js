@@ -562,7 +562,7 @@ export const ChapterThree = {
       this.tween(A, 'muffle', 0.6, 2.5);
       await this.wait(2.8);
     }, { canSkip: true });
-    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'THE SEAL HELD', sub: 'You delivered the plans. Nobody read them in time.', retry: true });
+    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'THE SEAL HELD', sub: 'You delivered the plans. Nobody read them in time.', retry: true, next: 'sealed' });
   },
 
   // ---------- ending B: warn Command ----------
@@ -675,7 +675,7 @@ export const ChapterThree = {
       this.tween(u.uFade, 'value', 1, 3);
       await this.wait(3.2);
     }, { canSkip: true });
-    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'HOLLIN RIDGE BURNS', sub: 'You kept the secret. Now the secret keeps you.', retry: true });
+    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'HOLLIN RIDGE BURNS', sub: 'You kept the secret. Now the secret keeps you.', retry: true, next: 'keep' });
   },
 
   hqShell(pos) {

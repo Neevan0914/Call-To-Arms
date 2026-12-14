@@ -27,6 +27,8 @@ export const CAST = {
   varek: { kokoro: 'am_onyx', speed: 0.95, fx: 'varek', tts: { slot: 16, pitch: 0.7, rate: 0.92 } },
   armorer: { kokoro: 'bm_fable', speed: 0.98, fx: 'gruff', tts: { slot: 17, pitch: 0.85, rate: 0.96 } },
   corporal: { kokoro: 'am_liam', speed: 1.04, fx: 'clean', tts: { slot: 18, pitch: 1.05, rate: 1.04 } },
+  // Chapter V
+  ghost: { kokoro: 'bm_lewis', speed: 0.84, fx: 'ghost', tts: { slot: 19, pitch: 0.62, rate: 0.8 } },
 };
 
 // Text as spoken (subtitle typography -> speech-friendly punctuation).

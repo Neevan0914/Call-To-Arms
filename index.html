@@ -49,7 +49,8 @@
   <div id="subtitles"></div>
   <div id="skipHint"><span>Hold <kbd>Space</kbd> to skip</span><div class="ring"></div></div>
   <div id="titleCard"></div>
-  <div id="bossBar" class="hidden"><div class="name"></div><div class="bar"><div class="fill"></div></div></div>
+  <div id="bossBar" class="hidden"><div class="name"></div><div class="bar"><div class="trail"></div><div class="fill"></div><div class="ticks"></div></div><div class="sub"></div></div>
+  <div id="bossIntro"><div class="line"></div><div class="epithet"></div><div class="bname"></div><div class="quote"></div></div>
   <div id="qte" class="hidden"><div class="key"></div><div class="label"></div><div class="ring"></div></div>
   <div id="document" class="hidden"><div class="paper"></div><div class="hint"><kbd>E</kbd> Close</div></div>
   <div id="choices" class="hidden"><div class="q"></div><div class="opts"></div><div class="timer"><div class="fill"></div></div></div>
@@ -69,7 +70,7 @@
     <div id="buildStamp"></div>
     <div class="menu-inner">
       <div class="game-title big">CALL TO ARMS</div>
-      <div class="chapter">Chapters I &ndash; IV</div>
+      <div class="chapter">Chapters I &ndash; V</div>
       <button id="btnStart" class="btn primary">Begin</button>
       <button id="btnSettings" class="btn">Settings</button>
       <div class="menu-help">
@@ -114,6 +115,7 @@
       <div class="end-sub">You were rescued. You were never the mission.</div>
       <div id="endStats"></div>
       <div class="tbc">To be continued…</div>
+      <button id="btnContinue" class="btn primary hidden">Continue to Chapter V</button>
       <button id="btnRetryChoice" class="btn primary hidden">Make a different choice</button>
       <button id="btnReplay" class="btn primary">Play again</button>
     </div>

@@ -183,6 +183,27 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0.05em 0.4em; margin: 0 
 #bossBar .name { font: 600 13px 'Cinzel', serif; letter-spacing: 0.25em; color: #e7c9a8; text-shadow: 0 2px 4px #000; margin-bottom: 5px; text-transform: uppercase; }
 #bossBar .bar { height: 7px; border-radius: 4px; background: rgba(0,0,0,0.5); border: 1px solid rgba(232,217,168,0.25); overflow: hidden; }
 #bossBar .fill { height: 100%; width: 100%; background: linear-gradient(90deg, #8f2a1c, #c4423a); transition: width 0.25s; }
+#bossBar .bar { position: relative; }
+#bossBar .trail { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: rgba(240, 236, 220, 0.35); transition: width 0.9s ease 0.35s; }
+#bossBar .fill { position: relative; }
+#bossBar .ticks { position: absolute; inset: 0; pointer-events: none; }
+#bossBar .ticks i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(10, 10, 10, 0.85); }
+#bossBar .sub { margin-top: 5px; font: 500 10px 'Inter'; letter-spacing: 0.4em; text-transform: uppercase; color: rgba(220, 220, 210, 0.55); min-height: 12px; }
+/* the Ghost: ash-white, cold */
+#bossBar.ghost .name { color: #e4e6e0; letter-spacing: 0.5em; font-size: 14px; }
+#bossBar.ghost .bar { height: 6px; border-color: rgba(220, 222, 214, 0.35); background: rgba(8, 10, 10, 0.6); }
+#bossBar.ghost .fill { background: linear-gradient(90deg, #8e938d, #e9ebe4); box-shadow: 0 0 10px rgba(230, 232, 224, 0.35); }
+/* boss introduction card */
+#bossIntro { position: fixed; left: 7vw; bottom: 24vh; z-index: 7; pointer-events: none; opacity: 0; }
+#bossIntro.show { animation: bossIn 6.2s ease forwards; }
+#bossIntro .line { width: 0; height: 1px; background: linear-gradient(90deg, rgba(235, 236, 228, 0.9), rgba(235, 236, 228, 0)); margin-bottom: 12px; }
+#bossIntro.show .line { animation: bossLine 1.4s ease 0.2s forwards; }
+#bossIntro .epithet { font: 500 12px 'Inter'; letter-spacing: 0.55em; text-transform: uppercase; color: rgba(225, 226, 218, 0.7); }
+#bossIntro .bname { font: 700 64px 'Cinzel', serif; letter-spacing: 0.32em; color: #eceee6; text-shadow: 0 6px 40px rgba(0, 0, 0, 0.9); margin: 6px 0 10px; }
+#bossIntro .quote { font: italic 400 16px 'Inter'; color: rgba(225, 226, 218, 0.75); letter-spacing: 0.04em; }
+@keyframes bossIn { 0% { opacity: 0; transform: translateX(-18px); } 12% { opacity: 1; transform: none; } 82% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes bossLine { to { width: min(520px, 70vw); } }
+@media (max-width: 600px) { #bossIntro .bname { font-size: 38px; } #bossIntro { left: 16px; right: 16px; } }
 /* quick-time prompt */
 #qte { position: fixed; left: 50%; top: 54%; transform: translate(-50%, -50%); z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 8px; animation: qtePop 0.25s ease; }
 #qte.hidden { display: none; }

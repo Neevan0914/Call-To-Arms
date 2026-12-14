@@ -181,12 +181,31 @@ export class HUD {
     });
   }
 
-  bossBar(name, frac) {
+  // Opponent health. opts: { style: 'ghost', ticks: [0.66, 0.33], sub: 'line under the bar' }
+  bossBar(name, frac, opts = null) {
     const el = $('bossBar');
     if (frac == null) { el.classList.add('hidden'); return; }
+    const style = (opts && opts.style) || '';
+    if (el.dataset.style !== style) {
+      el.dataset.style = style;
+      el.className = style;
+      el.querySelector('.ticks').innerHTML = ((opts && opts.ticks) || []).map((t) => `<i style="left:${t * 100}%"></i>`).join('');
+    }
     el.querySelector('.name').textContent = name;
-    el.querySelector('.fill').style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
+    if (opts && opts.sub !== undefined) el.querySelector('.sub').textContent = opts.sub || '';
+    const w = `${Math.max(0, Math.min(1, frac)) * 100}%`;
+    el.querySelector('.fill').style.width = w;
+    el.querySelector('.trail').style.width = w;
     el.classList.remove('hidden');
+  }
+
+  // Cinematic name card for a boss: epithet, name, a line of his.
+  bossIntro(name, epithet, quote = '') {
+    const el = $('bossIntro');
+    el.querySelector('.bname').textContent = name;
+    el.querySelector('.epithet').textContent = epithet;
+    el.querySelector('.quote').textContent = quote;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   }
 
   // Quick-time prompt: resolves true if `code` (or a tap) comes within `time` real seconds.

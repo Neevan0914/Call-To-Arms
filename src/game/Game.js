@@ -9,6 +9,7 @@ import { KharzanFort } from '../world/kfort.js';
 import { makeNightPanorama, SkyBodies } from '../world/nightsky.js';
 import { Roadside } from '../world/roadside.js';
 import { Defenses } from '../world/defenses.js';
+import { Millpond } from '../world/millpond.js';
 import { Effects } from '../world/effects.js';
 import { Post } from '../core/post.js';
 import { Input } from '../core/input.js';
@@ -37,6 +38,7 @@ const MODEL_MAP = {
   kharzan: { model: 'gunner', tint: 'kharzan', helmet: false, helmetAsset: 'flared' },
   kharzanCoat: { model: 'gunner', tint: 'kharzanCoat', helmet: false, helmetAsset: 'flared' },
   bandit: { model: 'rifleman', tint: 'bandit', helmet: false },
+  ghost: { model: 'gunner', tint: 'ghost', helmet: false },
 };
 
 const QUALITY = {
@@ -150,6 +152,7 @@ export class Game {
     this.hq = new Fort(this.scene, this.terrain, this.physics, this.T, HQ, { y0: this.terrain.hqH, noLight: true, tag: 'hq-' });
     this.roadside = new Roadside(this, this.fort.mats);
     this.defenses = new Defenses(this, this.fort.mats);
+    this.millpond = new Millpond(this);
 
     progress(0.72, 'Mustering soldiers…'); await nextFrame();
     this.soldierTemplates = {};
@@ -237,6 +240,23 @@ export class Game {
     this.post.world.sunColor.set(1.0, 0.62, 0.35);
     this.post.world.rayScale = 1.3;
     this.renderer.toneMappingExposure = 1.0;
+  }
+
+  // Chapter V: whatever sky the last chapter ended under, it's morning at Kharsk
+  setMorning() {
+    if (this.night) this.setDay();
+    if (this.sunset) {
+      this.sunset = false;
+      this.atmo.restoreDay();
+      SUN_UNIFORMS.uSunDir.value.copy(this.atmo.sunDir);
+      SUN_UNIFORMS.uSunCol.value.set(1.0, 0.82, 0.55).multiplyScalar(2.2);
+      if (this.vegetation.treeSystem) { this.vegetation.treeSystem.setSunset(this.atmo.sunDir); this.vegetation.treeSystem.setDay(); } // day light direction + colours
+      this.post.world.sunDir.copy(this.atmo.sunDir);
+      this.post.world.sunColor.set(1.0, 0.78, 0.5);
+      this.post.world.rayScale = 1;
+      this.renderer.toneMappingExposure = 1.05;
+    }
+    this.audio.setDay();
   }
 
   setQuality(q) {

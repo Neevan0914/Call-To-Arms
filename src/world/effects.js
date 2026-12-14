@@ -410,6 +410,22 @@ export class Effects {
     }
   }
 
+  // a smoke grenade: a thick, slowly spreading grey wall that hangs for `dur` seconds
+  smokeScreen(pos, dur = 7, radius = 2.5) {
+    (this.smokeScreens || (this.smokeScreens = [])).push({ pos: pos.clone(), t: dur, acc: 0, r: radius });
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * 6.28, sp = rand(1, 3.5);
+      this.smoke.emit(pos.x, pos.y + rand(0.1, 0.6), pos.z, Math.cos(a) * sp, rand(0.3, 1.4), Math.sin(a) * sp, rand(5, 8), rand(0.8, 1.4), rand(3.5, 5.5), 0.7, 0.71, 0.69, 0.8, 1.4, -0.06, 0.08);
+    }
+  }
+
+  // thin out every smoke screen at once (cutscene staging)
+  clearSmoke() {
+    this.smokeScreens = [];
+    const S = this.smoke;
+    for (let i = 0; i < S.max; i++) if (S.maxLife[i] > 3) S.life[i] = Math.min(S.life[i], 0.01);
+  }
+
   // continuous emitter (campfire etc.)
   addFire(pos, scale = 1) {
     this.emitters.push({ pos: pos.clone(), scale, acc: 0 });
@@ -460,6 +476,18 @@ export class Effects {
         L.light.intensity = Math.max(0, L.peak * (L.t / L.dur));
         if (L.t <= 0) L.light.intensity = 0;
       }
+    }
+    if (this.smokeScreens) {
+      for (const S of this.smokeScreens) {
+        S.t -= dt; S.acc += dt;
+        while (S.acc > 0.06) {
+          S.acc -= 0.06;
+          const a = Math.random() * 6.28, r = Math.random() * S.r;
+          this.smoke.emit(S.pos.x + Math.cos(a) * r, S.pos.y + rand(0.2, 1.2), S.pos.z + Math.sin(a) * r, Math.cos(a) * rand(0.2, 0.8), rand(0.15, 0.5), Math.sin(a) * rand(0.2, 0.8),
+            rand(4.5, 7), rand(1.5, 2.5), rand(4, 6.5), 0.72, 0.73, 0.71, 0.72, 0.9, -0.03, 0.12);
+        }
+      }
+      this.smokeScreens = this.smokeScreens.filter((S) => S.t > 0);
     }
     for (const e of this.emitters) {
       e.acc += dt;

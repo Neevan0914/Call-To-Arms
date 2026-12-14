@@ -11,7 +11,7 @@
 //   node scripts/generate-voices.mjs --refs refs/        # clean Kokoro voice sample per character
 //   node scripts/generate-voices.mjs --from-raw raw/     # apply per-character FX to raw takes
 //
-// Lines are read from src/game/story.js and chapter2.js (this.say / this.bark calls). Each character's
+// Lines are read from src/game/story.js and chapter2-5.js (this.say / this.bark calls). Each character's
 // voice, speed and audio treatment come from src/game/voices.js. Requires ffmpeg.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -24,7 +24,7 @@ const argOf = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? proces
 const jsonOut = argOf('--json'), refsDir = argOf('--refs'), rawDir = argOf('--from-raw');
 
 // ---- collect lines ----
-const src = ['src/game/story.js', 'src/game/chapter2.js', 'src/game/chapter3.js', 'src/game/chapter4.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
+const src = ['src/game/story.js', 'src/game/chapter2.js', 'src/game/chapter3.js', 'src/game/chapter4.js', 'src/game/chapter5.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
 const lines = new Map();
 const str = `(['"])((?:\\\\.|(?!\\2).)*)\\2`;
 const unescape = (t) => t.replace(/\\(['"\\])/g, '$1');
@@ -73,6 +73,8 @@ const FX = {
   colonel: { chain: `${pitch(0.9)},equalizer=f=200:t=q:w=1:g=2.5,${COMP}`, lufs: -17 },
   varek: { chain: `${pitch(0.88)},equalizer=f=170:t=q:w=1:g=3,equalizer=f=1300:t=q:w=1.2:g=2,${COMP}`, lufs: -17 },
   bandit: { chain: `${pitch(0.86)},equalizer=f=150:t=q:w=1:g=4,equalizer=f=3000:t=q:w=1:g=-3,${COMP}`, lufs: -17 },
+  // the Ghost: low, close and quiet, as if he's standing right behind you; never raised
+  ghost: { chain: `${pitch(0.86)},equalizer=f=120:t=q:w=1:g=3,equalizer=f=4200:t=q:w=1.5:g=-4,${COMP},aecho=0.85:0.8:40|75:0.12|0.07`, lufs: -18 },
 };
 const fxChain = (fx) => `${TRIM},${FX[fx].chain},loudnorm=I=${FX[fx].lufs}:TP=-2:LRA=8,alimiter=limit=0.8:level=false,apad=pad_dur=0.15`;
 

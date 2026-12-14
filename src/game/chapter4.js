@@ -88,7 +88,7 @@ export const ChapterFour = {
     await this.duel();
     await this.walkHome();
     await this.homecoming();
-    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.' });
+    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.', next: 'warn' });
   },
 
   // dev/test entry: straight to the road back, axe in hand
@@ -101,7 +101,7 @@ export const ChapterFour = {
     await this.duel();
     await this.walkHome();
     await this.homecoming();
-    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.' });
+    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.', next: 'warn' });
   },
 
   // ---------- the works, and the enemy on the road ----------

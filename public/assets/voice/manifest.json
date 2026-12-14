@@ -869,6 +869,228 @@
    "dur": 3.67,
    "cast": "general",
    "text": "Get some sleep, soldier. Tomorrow, you and I are going to talk."
+  },
+  "general_1b90a6fd": {
+   "file": "general_1b90a6fd.mp3",
+   "dur": 2.88,
+   "cast": "general",
+   "text": "You walked out of Hollin Ridge. Half the Ridge didn't."
+  },
+  "you_07930e5a": {
+   "file": "you_07930e5a.mp3",
+   "dur": 3.34,
+   "cast": "you",
+   "text": "I gave them the plans, sir. Nobody opened them."
+  },
+  "general_4d84b274": {
+   "file": "general_4d84b274.mp3",
+   "dur": 1.66,
+   "cast": "general",
+   "text": "No. Nobody did."
+  },
+  "general_6f8366ce": {
+   "file": "general_6f8366ce.mp3",
+   "dur": 3.12,
+   "cast": "general",
+   "text": "Hollin Ridge is ash, and my men still need to drink."
+  },
+  "youThought_92f0a908": {
+   "file": "youThought_92f0a908.mp3",
+   "dur": 4.08,
+   "cast": "youThought",
+   "text": "(The folder's still in my coat. It gets heavier every day.)"
+  },
+  "general_5c48dc7a": {
+   "file": "general_5c48dc7a.mp3",
+   "dur": 3.46,
+   "cast": "general",
+   "text": "About that talk, soldier. It'll keep. Men can't fight thirsty."
+  },
+  "general_5f13e6af": {
+   "file": "general_5f13e6af.mp3",
+   "dur": 3.67,
+   "cast": "general",
+   "text": "The well's choked with ash. Hale will show you where to draw water."
+  },
+  "corporal_1494789b": {
+   "file": "corporal_1494789b.mp3",
+   "dur": 3.58,
+   "cast": "corporal",
+   "text": "There's a millpond in the hollow behind the keep. Take the cans."
+  },
+  "corporal_cd601125": {
+   "file": "corporal_cd601125.mp3",
+   "dur": 4.61,
+   "cast": "corporal",
+   "text": "And Seventh… watch the ridge. Two of the Fourth went for water yesterday. They didn't come back."
+  },
+  "you_32f1afb5": {
+   "file": "you_32f1afb5.mp3",
+   "dur": 1.06,
+   "cast": "you",
+   "text": "Bandits?"
+  },
+  "corporal_f9c7a246": {
+   "file": "corporal_f9c7a246.mp3",
+   "dur": 3.94,
+   "cast": "corporal",
+   "text": "The lads say it's the Ghost. Kharzan marksman. Nobody's seen his face."
+  },
+  "corporal_7583bdb5": {
+   "file": "corporal_7583bdb5.mp3",
+   "dur": 4.54,
+   "cast": "corporal",
+   "text": "They say he leaves a brass casing standing on its end, wherever he's been. So you know."
+  },
+  "you_5f8bd725": {
+   "file": "you_5f8bd725.mp3",
+   "dur": 1.34,
+   "cast": "you",
+   "text": "Ghost stories."
+  },
+  "corporal_0b55722a": {
+   "file": "corporal_0b55722a.mp3",
+   "dur": 1.82,
+   "cast": "corporal",
+   "text": "…Take your rifle anyway."
+  },
+  "ghost_65c82d32": {
+   "file": "ghost_65c82d32.mp3",
+   "dur": 1.3,
+   "cast": "ghost",
+   "text": "You again."
+  },
+  "you_fa1341ac": {
+   "file": "you_fa1341ac.mp3",
+   "dur": 1.13,
+   "cast": "you",
+   "text": "…Have we met?"
+  },
+  "ghost_61801d90": {
+   "file": "ghost_61801d90.mp3",
+   "dur": 2.28,
+   "cast": "ghost",
+   "text": "Perhaps you don't remember."
+  },
+  "ghost_c688c944": {
+   "file": "ghost_c688c944.mp3",
+   "dur": 1.61,
+   "cast": "ghost",
+   "text": "I've heard about you."
+  },
+  "you_23b4d6ff": {
+   "file": "you_23b4d6ff.mp3",
+   "dur": 1.15,
+   "cast": "you",
+   "text": "…Who are you?"
+  },
+  "ghost_91360f88": {
+   "file": "ghost_91360f88.mp3",
+   "dur": 3.36,
+   "cast": "ghost",
+   "text": "The courier. The one who walks out of fires."
+  },
+  "ghost_8c417fac": {
+   "file": "ghost_8c417fac.mp3",
+   "dur": 1.92,
+   "cast": "ghost",
+   "text": "Pick up your rifle."
+  },
+  "ghost_127c0551": {
+   "file": "ghost_127c0551.mp3",
+   "dur": 1.42,
+   "cast": "ghost",
+   "text": "Interesting."
+  },
+  "ghost_2edbd305": {
+   "file": "ghost_2edbd305.mp3",
+   "dur": 1.61,
+   "cast": "ghost",
+   "text": "You're persistent."
+  },
+  "ghost_5deceded": {
+   "file": "ghost_5deceded.mp3",
+   "dur": 2.35,
+   "cast": "ghost",
+   "text": "You've earned my attention."
+  },
+  "ghost_fafe8f13": {
+   "file": "ghost_fafe8f13.mp3",
+   "dur": 1.42,
+   "cast": "ghost",
+   "text": "I can wait."
+  },
+  "ghost_b05ff278": {
+   "file": "ghost_b05ff278.mp3",
+   "dur": 1.82,
+   "cast": "ghost",
+   "text": "Breathe. Then aim."
+  },
+  "ghost_df975f85": {
+   "file": "ghost_df975f85.mp3",
+   "dur": 1.1,
+   "cast": "ghost",
+   "text": "Enough."
+  },
+  "you_075e74e0": {
+   "file": "you_075e74e0.mp3",
+   "dur": 1.7,
+   "cast": "you",
+   "text": "It's over. Who are you?"
+  },
+  "ghost_5ebfb353": {
+   "file": "ghost_5ebfb353.mp3",
+   "dur": 1.39,
+   "cast": "ghost",
+   "text": "Not today."
+  },
+  "ghost_494551d9": {
+   "file": "ghost_494551d9.mp3",
+   "dur": 2.52,
+   "cast": "ghost",
+   "text": "Until next time, soldier."
+  },
+  "youThought_c0955e92": {
+   "file": "youThought_c0955e92.mp3",
+   "dur": 2.11,
+   "cast": "youThought",
+   "text": "(Gone. Like he was never here.)"
+  },
+  "youThought_afd95c6f": {
+   "file": "youThought_afd95c6f.mp3",
+   "dur": 4.54,
+   "cast": "youThought",
+   "text": "(A rifle casing, standing on its end. He wanted me to find it.)"
+  },
+  "corporal_65f92a5f": {
+   "file": "corporal_65f92a5f.mp3",
+   "dur": 3.84,
+   "cast": "corporal",
+   "text": "We heard shooting from the hollow. One rifle, long gaps. Then nothing."
+  },
+  "you_8ee14120": {
+   "file": "you_8ee14120.mp3",
+   "dur": 1.42,
+   "cast": "you",
+   "text": "I met your ghost."
+  },
+  "general_9f37bee0": {
+   "file": "general_9f37bee0.mp3",
+   "dur": 3.14,
+   "cast": "general",
+   "text": "He doesn't miss, soldier. Everyone who's seen him is dead."
+  },
+  "general_a35d6511": {
+   "file": "general_a35d6511.mp3",
+   "dur": 3.19,
+   "cast": "general",
+   "text": "If you're still breathing, it's because he wants to see you again."
+  },
+  "youThought_5c4b76ed": {
+   "file": "youThought_5c4b76ed.mp3",
+   "dur": 4.44,
+   "cast": "youThought",
+   "text": "(He said I walk out of fires. He knew who I was before I did.)"
   }
  }
 }

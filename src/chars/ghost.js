@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { buildRifle } from './weapons.js';
+
+// The Ghost: a Kharzan marksman the whole front tells stories about. Built on the regular
+// soldier model, then dressed so he reads differently from any other figure at a distance:
+// a weathered peaked cap, a wool scarf over the lower face (no one knows what he looks
+// like), a ragged ash-grey shroud over the shoulders and back, and a scoped rifle wrapped
+// in strips of the same cloth.
+
+let MATS = null;
+function ghostMaterials() {
+  if (MATS) return MATS;
+  // shroud: mottled ash and lichen, frayed into strips at the hem, stained with mud
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#8d8f86'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    const v = Math.random();
+    x.fillStyle = v < 0.4 ? 'rgba(96,100,88,0.35)' : v < 0.75 ? 'rgba(160,160,150,0.3)' : 'rgba(70,64,52,0.3)';
+    const r = 3 + Math.random() * 12;
+    x.beginPath(); x.ellipse(Math.random() * 256, Math.random() * 256, r, r * (0.4 + Math.random() * 0.8), Math.random() * 3, 0, 6.3); x.fill();
+  }
+  // mud creeping up from the hem
+  const gr = x.createLinearGradient(0, 150, 0, 256);
+  gr.addColorStop(0, 'rgba(60,50,36,0)'); gr.addColorStop(1, 'rgba(60,50,36,0.75)');
+  x.fillStyle = gr; x.fillRect(0, 150, 256, 106);
+  // frayed hem: cut strips out of the bottom (alpha)
+  x.globalCompositeOperation = 'destination-out';
+  for (let sx = 0; sx < 256; sx += 6 + Math.random() * 10) {
+    const w = 2 + Math.random() * 5, d = 20 + Math.random() * 70;
+    x.fillRect(sx, 256 - d, w, d);
+  }
+  for (let i = 0; i < 40; i++) { x.beginPath(); x.arc(Math.random() * 256, 60 + Math.random() * 190, 1 + Math.random() * 3, 0, 6.3); x.fill(); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  MATS = {
+    shroud: new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }),
+    scarf: new THREE.MeshStandardMaterial({ map: tex, color: 0x777268, roughness: 1, side: THREE.DoubleSide }),
+    cap: new THREE.MeshStandardMaterial({ color: 0x2c302b, roughness: 0.9 }),
+    leather: new THREE.MeshStandardMaterial({ color: 0x15120f, roughness: 0.45, metalness: 0.1 }),
+    brass: new THREE.MeshStandardMaterial({ color: 0x77705a, roughness: 0.5, metalness: 0.7 }),
+    pouch: new THREE.MeshStandardMaterial({ color: 0x33291d, roughness: 0.8 }),
+    blued: new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.35, metalness: 0.85 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.05, metalness: 0.9 }),
+    wrap: new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }),
+  };
+  return MATS;
+}
+
+const mesh = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos); m.rotation.set(...rot); m.scale.set(...scl);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+};
+
+// Dress a Humanoid as the Ghost. Returns the pieces (the cap can be knocked off later).
+export function dressGhost(h) {
+  const M = ghostMaterials();
+  // ---- peaked cap, worn low over the eyes: a soft crown raised at the front, a short leather visor ----
+  const cap = new THREE.Group();
+  cap.add(mesh(new THREE.CylinderGeometry(0.118, 0.114, 0.075, 22), M.cap, [0, 0.082, -0.004], [0, 0, 0], [1, 1, 1.08]));
+  cap.add(mesh(new THREE.CylinderGeometry(0.152, 0.12, 0.045, 22), M.cap, [0, 0.138, -0.01], [-0.16, 0, 0], [1, 1, 1.12]));
+  cap.add(mesh(new THREE.SphereGeometry(0.152, 22, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.cap, [0, 0.158, -0.014], [-0.2, 0, 0], [1, 0.22, 1.12])); // the crown's top, slightly domed
+  const visor = mesh(new THREE.CircleGeometry(0.09, 16, 0, Math.PI), M.leather, [0, 0.048, 0.112], [Math.PI / 2 + 0.38, 0, 0], [1.15, 0.72, 1]);
+  visor.material = new THREE.MeshStandardMaterial({ color: 0x15120f, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide });
+  cap.add(visor);
+  cap.add(mesh(new THREE.BoxGeometry(0.032, 0.02, 0.006), M.brass, [0, 0.082, 0.124])); // a tarnished badge
+  cap.add(mesh(new THREE.TorusGeometry(0.118, 0.005, 4, 22), M.leather, [0, 0.05, 0], [Math.PI / 2, 0, 0], [1, 1.08, 1])); // chin-strap band
+  cap.rotation.x = 0.08; // pulled down at the front
+  h.headgear.add(cap);
+  // ---- scarf: over the mouth and nose, wound round the neck, tails at the back ----
+  const scarf = new THREE.Group();
+  scarf.add(mesh(new THREE.CylinderGeometry(0.114, 0.108, 0.085, 20, 1, true), M.scarf, [0, -0.045, 0.012], [0.08, 0, 0], [1, 1, 1.12]));
+  scarf.add(mesh(new THREE.TorusGeometry(0.098, 0.03, 6, 18), M.scarf, [0, -0.105, -0.004], [Math.PI / 2 - 0.15, 0, 0], [1.05, 1.15, 1]));
+  for (const [sx, rz] of [[0.03, 0.12], [-0.02, -0.08]]) scarf.add(mesh(new THREE.PlaneGeometry(0.06, 0.24), M.scarf, [sx, -0.2, -0.105], [0.25, 0, rz]));
+  h.headgear.add(scarf);
+  // ---- the shroud: a ragged cape over the shoulders and back, open at the front ----
+  // a lathe profile from hem to collar: it hugs the neck, rounds over the shoulders, then falls
+  const prof = [[0.37, -0.5], [0.34, -0.28], [0.31, -0.05], [0.29, 0.1], [0.265, 0.19], [0.22, 0.26], [0.16, 0.31], [0.1, 0.335]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const sg = new THREE.LatheGeometry(prof, 20, Math.PI - 1.75, 3.5);
+  const sp = sg.attributes.position;
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
+    const v = (y + 0.5) / 0.835; // 0 hem, 1 collar
+    const fold = Math.sin(Math.atan2(x, z) * 7 + y * 4) * 0.014 * (1 - v);
+    // flatten front-to-back to the torso, pull the front edges in over the collarbones
+    sp.setXYZ(i, x * (1 + fold), y, z * 0.68 - 0.03 + fold);
+  }
+  sg.computeVertexNormals();
+  const shroud = mesh(sg, M.shroud);
+  h.chest.add(shroud);
+  // a hood, down, bunched at the nape
+  h.chest.add(mesh(new THREE.SphereGeometry(0.1, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.shroud, [0, 0.225, -0.1], [-1.9, 0, 0], [1.25, 0.6, 0.9]));
+  // ---- field kit: ammunition pouches, a binocular case ----
+  for (const sx of [-0.09, 0.09]) h.hips.add(mesh(new THREE.BoxGeometry(0.075, 0.06, 0.04), M.pouch, [sx, 0.07, 0.14]));
+  h.hips.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.11, 8), M.pouch, [-0.2, 0.04, 0.02], [0, 0, 0.1]));
+  return { cap, scarf, shroud };
+}
+
+// A scoped bolt-action rifle, its forend wrapped in strips of the shroud cloth.
+export function buildGhostRifle(T) {
+  const M = ghostMaterials();
+  const g = buildRifle(T);
+  const S = new THREE.Group();
+  S.add(mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.3, 12).rotateX(Math.PI / 2), M.blued, [0, 0.088, 0.4]));
+  S.add(mesh(new THREE.CylinderGeometry(0.026, 0.019, 0.08, 12).rotateX(Math.PI / 2), M.blued, [0, 0.088, 0.585])); // objective bell
+  S.add(mesh(new THREE.CylinderGeometry(0.02, 0.023, 0.06, 12).rotateX(Math.PI / 2), M.blued, [0, 0.088, 0.24])); // eyepiece
+  S.add(mesh(new THREE.CircleGeometry(0.024, 12), M.glass, [0, 0.088, 0.626]));
+  S.add(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.03, 8), M.blued, [0, 0.112, 0.42])); // turret
+  for (const z of [0.31, 0.5]) S.add(mesh(new THREE.BoxGeometry(0.016, 0.04, 0.02), M.blued, [0, 0.062, z]));
+  for (let i = 0; i < 5; i++) S.add(mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.035, 8).rotateX(Math.PI / 2), M.wrap, [0, 0.012, 0.66 + i * 0.07], [0, 0, i * 0.7]));
+  g.add(S);
+  g.userData.scopeGlint = new THREE.Vector3(0, 0.088, 0.63);
+  return g;
+}
+
+// The bright pinprick of sunlight off his scope: the only warning before he fires.
+export function buildGlint(T) {
+  const m = new THREE.SpriteMaterial({ map: T.flash || T.dot, color: new THREE.Color(9, 8.2, 6.5), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+  const s = new THREE.Sprite(m);
+  s.scale.setScalar(0.01);
+  s.visible = false;
+  s.renderOrder = 6;
+  return s;
+}

@@ -457,7 +457,7 @@ export class Vegetation {
             for (let k = start; k < b.flower.length; k++) b.flower[k].col = pal;
           }
         }
-        if (rnd() < 0.035 && pq.d > 4 && terrain.fortDist(x, z) > FORT.half + 4 && Math.hypot(x, z) > 8) {
+        if (rnd() < 0.035 && pq.d > 4 && terrain.fortDist(x, z) > FORT.half + 4 && Math.hypot(x, z) > 8 && terrain.pondDist(x, z) > 1.6) {
           const sc = 0.35 + rnd() * rnd() * 2.4;
           b.rock.push({ m: mat(x, y - sc * 0.15, z, rnd() * 6.28, sc, sc * (0.8 + rnd() * 0.6), sc * (0.8 + rnd() * 0.5)), c: 0.85 + rnd() * 0.3 });
           if (sc > 0.7) physics.addCircle(x, z, sc * 0.85, sc * 0.6, 'stone');

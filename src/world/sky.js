@@ -33,6 +33,7 @@ export class Atmosphere {
     const phi = THREE.MathUtils.degToRad(90 - elevation);
     const theta = THREE.MathUtils.degToRad(azimuth);
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+    this._daySunDir = this.sunDir.clone();
 
     this.fogColor = new THREE.Color(0x9fb0b4);
     if (skyTex) {
@@ -139,16 +140,21 @@ export class Atmosphere {
 
   // Chapter III: night under the ringed planet. Moonlight keeps the sun's direction (so
   // baked impostor lighting and shadows stay consistent); only colours and levels change.
+  // the morning sky as it is now, so night and sunset can both be undone
+  _saveDay() {
+    const scene = this.scene;
+    if (this._day || this.night) return;
+    this._day = {
+      bg: scene.background, bgI: scene.backgroundIntensity, bgRot: scene.backgroundRotation.clone(), envRot: scene.environmentRotation.clone(),
+      env: scene.environment, envI: scene.environmentIntensity, fog: this.fogColor.clone(), fogD: scene.fog.density,
+      hemi: [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.hemi.intensity],
+      sun: [this.sun.color.clone(), this.sun.intensity], heightD: this.fogU.heightD.value, sunAmt: this.fogU.sunAmt.value,
+    };
+  }
+
   setNight(renderer, nightTex) {
     const scene = this.scene;
-    if (!this._day) {
-      this._day = {
-        bg: scene.background, bgI: scene.backgroundIntensity, bgRot: scene.backgroundRotation.clone(), envRot: scene.environmentRotation.clone(),
-        env: scene.environment, envI: scene.environmentIntensity, fog: this.fogColor.clone(), fogD: scene.fog.density,
-        hemi: [this.hemi.color.clone(), this.hemi.groundColor.clone(), this.hemi.intensity],
-        sun: [this.sun.color.clone(), this.sun.intensity], heightD: this.fogU.heightD.value, sunAmt: this.fogU.sunAmt.value,
-      };
-    }
+    this._saveDay();
     nightTex.mapping = THREE.EquirectangularReflectionMapping;
     scene.background = nightTex;
     scene.backgroundIntensity = 1.0;
@@ -171,6 +177,7 @@ export class Atmosphere {
   // to the painted sun (azimuth `az`), with its elevation kept above `minEl` for shadows.
   setSky(renderer, { ldr, hdr, sunU, sunEl }, { az = 128, minEl = 9, sunColor = 0xffa868, sunI = 3.2, hemi = [0x9aa8c8, 0x5a3c2a, 0.85], envI = 0.95, fogD = 0.0034 } = {}) {
     const scene = this.scene;
+    this._saveDay();
     const el = Math.max(minEl, sunEl);
     this.sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - el), THREE.MathUtils.degToRad(az));
     const skyDirNoClamp = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - sunEl), THREE.MathUtils.degToRad(az));
@@ -188,6 +195,18 @@ export class Atmosphere {
     this.fogU.heightD.value = 0.0014;
     this.hemi.color.set(hemi[0]); this.hemi.groundColor.set(hemi[1]); this.hemi.intensity = hemi[2];
     this.sun.color.set(sunColor); this.sun.intensity = sunI;
+  }
+
+  // morning again after the sunset sky (Chapter V): the day panorama, light and fog
+  restoreDay() {
+    const d = this._day, scene = this.scene;
+    if (!d) return;
+    this.night = true; // let setDay() restore everything it saved
+    this.setDay();
+    this.sunDir.copy(this._daySunDir);
+    this.fogU.sunCol.value.set(1.0, 0.8, 0.55);
+    this.fogU.sunAmt.value = 0.36;
+    void scene;
   }
 
   // back to the morning sky (Chapter IV)

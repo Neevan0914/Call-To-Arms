@@ -143,6 +143,77 @@ export class AudioEngine {
     if (pos && dist > 40) this._noiseBurst(node, { t0: 0.05, dur: 0.9, type: 'lowpass', f0: 800, f1: 120, gain: 0.35, buffer: this.brown });
   }
 
+  // ---------- the Ghost ----------
+  // His tune: a slow, unhurried whistle in a minor key. You always hear it before you see him.
+  ghostWhistle(pos = null, vol = 0.13, phrase = 0) {
+    if (!this.enabled) return 0;
+    const ctx = this.ctx, { node } = this._spatial(pos, 14);
+    const wet = ctx.createGain(); wet.gain.value = 0.8; node.connect(wet); wet.connect(this.reverbIn);
+    const A4 = 440, st = (n) => A4 * Math.pow(2, n / 12);
+    // (semitones from A4, beats): E5 A5 C6 B5 . A5 E5 . | G5 F5 E5 D5 E5
+    const PHRASES = [
+      [[7, 1], [12, 1], [15, 1.5], [14, 0.5], [12, 1.5], [7, 2]],
+      [[10, 1], [8, 0.5], [7, 0.5], [5, 1], [7, 2.5]],
+      [[7, 1], [12, 1], [15, 1], [19, 2], [17, 0.5], [15, 2.5]],
+    ];
+    const notes = PHRASES[phrase % PHRASES.length];
+    const beat = 0.42;
+    const now = ctx.currentTime + 0.05;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    const vib = ctx.createOscillator(); vib.frequency.value = 5.2;
+    const vg = ctx.createGain(); vg.gain.value = 0;
+    vib.connect(vg); vg.connect(o.frequency);
+    const g = ctx.createGain(); g.gain.value = 0.0001;
+    // breath: a little filtered noise under the tone
+    const br = ctx.createBufferSource(); br.buffer = this.noise; br.loop = true;
+    const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.Q.value = 6;
+    const bg = ctx.createGain(); bg.gain.value = 0;
+    br.connect(bf); bf.connect(bg); bg.connect(node);
+    o.connect(g); g.connect(node);
+    let t = now;
+    for (const [n, b] of notes) {
+      const f = st(n), d = b * beat;
+      o.frequency.setTargetAtTime(f, t, 0.025); // a whistler slides between notes
+      bf.frequency.setTargetAtTime(f, t, 0.03);
+      g.gain.setTargetAtTime(vol, t, 0.03);
+      bg.gain.setTargetAtTime(vol * 0.18, t, 0.03);
+      vg.gain.setTargetAtTime(d > 0.5 ? f * 0.012 : 0, t + Math.min(0.25, d * 0.4), 0.08);
+      g.gain.setTargetAtTime(vol * 0.55, t + d * 0.85, 0.03);
+      t += d;
+    }
+    g.gain.setTargetAtTime(0.0001, t, 0.12);
+    bg.gain.setTargetAtTime(0, t, 0.1);
+    o.start(now); vib.start(now); br.start(now);
+    o.stop(t + 1); vib.stop(t + 1); br.stop(t + 1);
+    return t - now;
+  }
+
+  // the bolt drawn back and closed, then the faint ring of a scope catching the light
+  ghostAim(pos = null) {
+    if (!this.enabled) return;
+    const { node } = this._spatial(pos, 10);
+    this._noiseBurst(node, { dur: 0.05, type: 'bandpass', f0: 2600, f1: 1700, q: 3, gain: 0.5 });
+    this._noiseBurst(node, { t0: 0.16, dur: 0.06, type: 'bandpass', f0: 3200, f1: 2100, q: 3, gain: 0.55 });
+    this._tone(node, { t0: 0.17, dur: 0.05, type: 'square', f0: 1500, f1: 1200, gain: 0.05 });
+    this._tone(this.sfx, { t0: 0.25, dur: 0.9, type: 'sine', f0: 2960, f1: 2940, gain: 0.03, attack: 0.04 });
+  }
+
+  // his rifle: a heavier report that rolls round the hollow for a long time
+  ghostShot(pos = null) {
+    if (!this.enabled) return;
+    this.shot('rifle', pos);
+    const { node } = this._spatial(pos, 12);
+    this._tone(node, { dur: 0.5, f0: 95, f1: 30, gain: 0.9 });
+    for (let i = 0; i < 3; i++) this._noiseBurst(this.amb, { t0: 0.35 + i * 0.55, dur: 1.2, type: 'lowpass', f0: 700 - i * 150, f1: 90, gain: 0.32 / (i + 1), buffer: this.brown });
+  }
+
+  smokePop(pos = null) {
+    if (!this.enabled) return;
+    const { node } = this._spatial(pos, 8);
+    this._noiseBurst(node, { dur: 0.08, type: 'bandpass', f0: 900, f1: 400, q: 2, gain: 0.6 });
+    this._noiseBurst(node, { t0: 0.05, dur: 2.6, type: 'highpass', f0: 3000, f1: 1800, q: 0.6, gain: 0.25, attack: 0.15 });
+  }
+
   boltCycle(pos = null) {
     if (!this.enabled) return;
     const { node } = this._spatial(pos, 3);
@@ -518,6 +589,7 @@ export class AudioEngine {
     else if (m === 'combat') { set('drone', 0.9); set('pad', 0.0); set('low', 0.8); this.drumOn = true; }
     else if (m === 'hope') { set('drone', 0.0); set('pad', 0.7); set('low', 0.3); this.drumOn = false; }
     else if (m === 'sad') { set('drone', 0.3); set('pad', 0.5); set('low', 0.5); this.drumOn = false; }
+    else if (m === 'ghost') { set('drone', 0.35); set('pad', 0.08); set('low', 0.95); this.drumOn = false; }
     else { set('drone', 0); set('pad', 0); set('low', 0); this.drumOn = false; }
   }
 
@@ -639,6 +711,10 @@ export class AudioEngine {
     if (this.birdsOn) {
       this._birdTimer -= dt;
       if (this._birdTimer <= 0) { this._bird(); this._birdTimer = rand(1.5, 6); }
+    }
+    if (this.mood === 'ghost') {
+      this._pulseT = (this._pulseT ?? 0) - dt;
+      if (this._pulseT <= 0) { this._pulseT = 2.4; this._tone(this.mus, { dur: 0.9, f0: 55, f1: 41, gain: 0.55, attack: 0.04 }); this._tone(this.mus, { t0: 1.2, dur: 0.7, f0: 52, f1: 39, gain: 0.3, attack: 0.04 }); }
     }
     if (this.drumOn) {
       this._drumT -= dt;
