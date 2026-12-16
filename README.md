@@ -102,11 +102,23 @@ with the path you took.
    - He moves between nests under smoke. You'll hear his whistle where he settles.
    - Get too close and he drives the rifle butt into you, then vanishes into smoke.
    - At two-thirds health: *"You're persistent."* Every move is now covered by smoke.
-   - At one-third: *"You've earned my attention."* The shroud comes off, the whistling
-     stops, and he aims faster.
+   - At one-third: *"You've earned my attention."* He rolls his shoulders, lets the shroud
+     fall, cracks his neck, and then walks straight at you. He doesn't run. The whistling
+     stops and he aims faster.
    - An ammunition crate behind the log on the south slope refills your rifle rounds.
 4. **Not today.** Beaten, he isn't killed. Smoke, a whistle going over the ridge, and on
    the stone where he knelt, a brass casing standing on its end.
+
+**How he carries himself** (`src/chars/ghostanim.js`): he is never in a hurry. He stands
+upright, chin raised, and breathes slowly; his breath clouds in the cold under the visor.
+His head turns more slowly than anyone else's, and once it finds you it stays on you,
+even while he walks or works the bolt. Signature gestures: two fingers to the cap brim (hello
+and goodbye), an appraising tilt of the head, a glance down at a wound and straight back up,
+a breath out before each shot, a beat held after it, the bolt worked in one clean motion.
+He slings his rifle and turns his back on you to walk away. Beaten, he goes down on one
+knee with his head bowed, looks up in his own time, and stands up with your rifle on him.
+A cold rim of light picks out his silhouette, strongest in the cutscenes, and the hem of
+the shroud stirs and trails as he moves.
 
 He remembers you. Die in the fight and he greets you with *"You again."* Meet him on a
 later playthrough and he'll know you from the start.

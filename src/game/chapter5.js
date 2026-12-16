@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { POND } from '../world/terrain.js';
-import { dressGhost, buildGhostRifle, buildGlint } from '../chars/ghost.js';
-import { rand, clamp, easeInOut } from '../core/utils.js';
+import { dressGhost, buildGhostRifle, buildGlint, GHOST_LOOK } from '../chars/ghost.js';
+import { GhostPresence } from '../chars/ghostanim.js';
+import { rand, clamp, easeInOut, damp } from '../core/utils.js';
 
 // ============================================================================
 // Chapter V — The Ghost
@@ -232,12 +233,28 @@ export const ChapterFive = {
     });
     G.parts = dressGhost(G.h);
     G.rifle = buildGhostRifle(g.T);
+    G.rifleBack = buildGhostRifle(g.T); // slung across his back when he walks
     G.h.setWeaponModel(G.rifle);
+    G.presence = new GhostPresence(g, G);
+    const upd = G.update.bind(G);
+    G.update = (dt) => {
+      upd(dt);
+      G.presence.update(dt);
+      GHOST_LOOK.sway.value = damp(GHOST_LOOK.sway.value, Math.min(1, G.speedNow / 5), 4, dt);
+    };
     G.invulnerable = true;
     G.isGhost = true;
     G.radius = 0.36;
     if (!this.glint) { this.glint = buildGlint(g.T); g.scene.add(this.glint); }
     return G;
+  },
+
+  // rifle in hand, or slung on his back (the walk of a man in no hurry)
+  _ghostArms(mode) {
+    const G = this.ghost;
+    if (mode === 'carry') { G.h.setWeaponModel(null); G.h.setBackModel(G.rifleBack, 0); G.presence.setStance('carry'); }
+    else if (mode === 'rifle') { G.h.setBackModel(null, 0); G.h.setWeaponModel(G.rifle); G.presence.setStance('stand'); }
+    else { G.h.setBackModel(null, 0); G.h.setWeaponModel(null); G.presence.setStance('stand'); }
   },
 
   // ---------- 3. across the water ----------
@@ -268,43 +285,67 @@ export const ChapterFive = {
       // the player looks up: a man kneeling on the far shore, filling his own canteen
       this.shot((t, o) => { o.pos.copy(fill).addScaledVector(toW, -0.6).addScaledVector(side, -0.45).add(V(0, 1.15, 0)); o.look.copy(shore).add(V(0, 0.7 + t * 0.6, 0)); o.fov = 36 - t * 10; }, Math.max(4, wd - 1));
       await this.wait(Math.max(3.4, wd - 1.6));
-      // he rises, unhurried
-      this.tween(G.h.a, 'kneel', 0, 1.8);
+      // he rises, unhurried: a low shot from his side of the water, against the sky
+      GHOST_LOOK.rim.value = 0.3;
+      this.tween(G.h.a, 'kneel', 0, 2.6);
       G.lookAt = this.headOf(p);
-      this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 2.6 - t * 1.2, 0.35, 0.02)); o.fov = 32; }, 6);
-      await this.wait(2.2);
+      const toP0 = fill.clone().sub(shore).setY(0).normalize(), side0 = V(-toP0.z, 0, toP0.x);
+      const gs0 = G.position.clone();
+      this.shot((t, o) => { o.pos.copy(gs0).addScaledVector(toP0, 2.3).addScaledVector(side0, 0.9 - t * 0.3).add(V(0, 0.32, 0)); o.look.copy(gs0).add(V(0, 1.45 - t * 0.05, 0)); o.fov = 36 - t * 6; }, 4.2);
+      await this.wait(3.4);
+      // the gaze settles on you; a beat of silence
+      this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 2.2 - t * 0.9, 0.35, 0.02)); o.fov = 32; }, 6.5);
+      await this.wait(1.2);
       g.hud.bossIntro('THE GHOST', 'Kharzan Dominion · Marksman', '“Nobody has seen his face.”');
+      G.presence.play('capTouch'); // two fingers to the brim
+      await this.wait(0.7);
       if (mem.met) {
         await this.say('The Ghost', 'You again.', 2.4, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
         this.shot((t, o) => { o.look.copy(this.faceCam(p, o.pos, 1.3, 0.3, 0.05)); o.look.y -= 0.15; o.fov = 34; }, 3);
         await this.say('You', '…Have we met?', 1.8, { color: COL.you, voice: 'you', delivery: 'dry', actor: p });
-        this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.5, -0.3, 0.02)); o.fov = 30; }, 4);
+        this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.5 - t * 0.2, -0.3, 0.02)); o.fov = 30; }, 4.5);
+        G.presence.play('tilt');
         await this.say('The Ghost', 'Perhaps you don\'t remember.', 2.6, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
       } else {
         await this.say('The Ghost', 'I\'ve heard about you.', 2.6, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
         this.shot((t, o) => { o.look.copy(this.faceCam(p, o.pos, 1.3, 0.3, 0.05)); o.look.y -= 0.15; o.fov = 34; }, 3);
         await this.say('You', '…Who are you?', 1.8, { color: COL.you, voice: 'you', delivery: 'dry', actor: p });
-        this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.5, -0.3, 0.02)); o.fov = 30; }, 4);
+        this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.5 - t * 0.2, -0.3, 0.02)); o.fov = 30; }, 4.5);
+        G.presence.play('tilt'); // appraising
         await this.say('The Ghost', 'The courier. The one who walks out of fires.', 3.2, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
       }
-      // he takes up his rifle
+      // he slings his rifle, and turns his back on an armed man
       g.scene.remove(lean);
-      G.h.setWeaponModel(G.rifle);
-      A.ghostAim(G.position.clone().setY(G.position.y + 1.4));
+      this._ghostArms('carry');
+      A.pickup();
       const gs = G.position.clone();
-      this.shot((t, o) => { o.pos.copy(gs).addScaledVector(toW, 4.5).addScaledVector(side, 3).add(V(0, 1.4, 0)); o.look.copy(gs).add(V(0, 1.2, 0)); o.fov = 42; }, 6);
-      await this.wait(1.0);
+      this.shot((t, o) => { o.pos.copy(gs).addScaledVector(toW, 4.5).addScaledVector(side, 3).add(V(0, 1.4, 0)); o.look.copy(gs).add(V(0, 1.2, 0)); o.fov = 42; }, 3.2);
+      await this.wait(0.9);
       await this.say('The Ghost', 'Pick up your rifle.', 2.2, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
+      const away = gs.clone().addScaledVector(toP0, -4.2); away.y = g.terrain.getHeight(away.x, away.z);
+      G.lookAt = null; G.faceYaw = null;
+      G.goTo(away, 1.25);
+      const back = fill.clone().addScaledVector(toW, -0.8).addScaledVector(side, -0.5);
+      back.y = Math.max(fill.y, g.terrain.getHeight(back.x, back.z)) + 1.6; // over the grass of the bank
+      this.shot((t, o) => { o.pos.copy(back); o.look.copy(G.position).add(V(0, 1.3, 0)); o.fov = 30; }, 4);
+      await this.wait(2.6);
       // smoke at his feet, and he is gone
-      A.smokePop(gs);
-      g.effects.smokeScreen(gs.clone(), 7, 2.2);
-      await this.wait(2.0);
+      const gz = G.position.clone();
+      A.smokePop(gz);
+      g.effects.smokeScreen(gz, 7, 2.2);
+      await this.wait(1.6);
+      G.route = [];
+      this._ghostArms('rifle');
       this._placeGhost(this._pickNest(true));
       A.ghostWhistle(G.position.clone().setY(G.position.y + 1.4), 0.1, 1);
       this.shot((t, o) => { o.pos.copy(fill).add(V(0, 1.6, 0)).addScaledVector(toW, -1.5); o.look.copy(MP.center).add(V(0, 3 + t * 2, 0)).addScaledVector(toW, 12); o.fov = 52; }, 3);
       await this.wait(2.4);
     }, { canSkip: true });
-    if (lean.parent) { g.scene.remove(lean); G.h.setWeaponModel(G.rifle); }
+    if (lean.parent) g.scene.remove(lean);
+    G.route = [];
+    this._ghostArms('rifle');
+    if (this._nest) this._placeGhost(this._nest);
+    GHOST_LOOK.rim.value = 0.16;
     p.h.a.kneel = 0;
     p.equip('rifle', true);
     this.endCutscene({ yaw: Math.atan2(-(MP.center.x - p.position.x), -(MP.center.z - p.position.z)), pitch: -0.02 });
@@ -400,11 +441,13 @@ export const ChapterFive = {
       const dmg = amount * (melee ? GHOST.melee : GHOST.rifle);
       if (point && dir) g.effects.blood(point, dir);
       A.impact('flesh', point || G.position);
-      G.h.a.hurt = Math.min(0.5, dmg / 200);
+      G.h.a.hurt = Math.min(0.35, dmg / 260); // he barely gives at all
+      // a glance down at the wound, and straight back up at you
+      if (D.state !== 'aim' && !G.presence.playing('glance') && g.time - (D.glanceAt || -9) > 4) { D.glanceAt = g.time; G.presence.play('glance'); }
       const floor = D.stage === 1 ? GHOST.max * (2 / 3) : D.stage === 2 ? GHOST.max / 3 : 1;
       D.hp = Math.max(floor, D.hp - dmg);
       bar();
-      if (!D.said.hit) { D.said.hit = true; this.bark('The Ghost', 'Interesting.', COL.ghost, 2.2, 'ghost'); }
+      if (!D.said.hit) { D.said.hit = true; this.bark('The Ghost', 'Interesting.', COL.ghost, 2.2, 'ghost'); setTimeout(() => G.presence.play('tilt'), 700); }
       if (melee) { G.knockback(dir || V(0, 0, 0), 2.5); }
       // a hit spoils his aim; a heavy one sends him moving
       if (D.state === 'aim' || D.state === 'peek') { D.state = 'cycle'; D.t = 0.6; this._glint(0); }
@@ -437,22 +480,52 @@ export const ChapterFive = {
       // stage changes: a line, a cloud of smoke, a new nest
       if (D.stageChange) {
         D.stageChange = false;
-        if (D.stage === 2) this.bark('The Ghost', 'You\'re persistent.', COL.ghost, 2.6, 'ghost');
+        this._glint(0);
+        G.route = [];
+        if (D.stage === 2) {
+          // he stands up out of cover, unhurried, and looks at you a moment
+          this.bark('The Ghost', 'You\'re persistent.', COL.ghost, 2.6, 'ghost');
+          D.state = 'pose2'; D.t = 0;
+          G.presence.play('tilt');
+        }
         if (D.stage === 3) {
+          // shoulders rolled, the shroud dropped, the neck cracked: now he comes for you
           this.bark('The Ghost', 'You\'ve earned my attention.', COL.ghost, 3.2, 'ghost');
-          // the shroud comes off: he moves lighter now
-          if (G.parts.shroud.visible) this._dropShroud(G);
+          D.state = 'pose3'; D.t = 0;
+          G.presence.play('shrug');
         }
         bar();
-        this._ghostMove(true);
         return;
       }
       // you came too close: the rifle butt, then smoke
-      if (dist < 3.0 && p.alive && D.state !== 'butt' && D.state !== 'move') { D.state = 'butt'; D.t = 0; D.hit = false; G.route = []; this._glint(0); }
-      if (D.forceMove && D.state !== 'butt' && D.state !== 'move') { D.forceMove = false; this._ghostMove(D.stage >= 2); return; }
+      if (dist < 3.0 && p.alive && !['butt', 'move', 'pose2', 'pose3'].includes(D.state)) { D.state = 'butt'; D.t = 0; D.hit = false; G.route = []; this._glint(0); }
+      if (D.forceMove && !['butt', 'move', 'pose2', 'pose3', 'stalk'].includes(D.state)) { D.forceMove = false; this._ghostMove(D.stage >= 2); return; }
       const aimTime = [0, 1.55, 1.3, 1.0][D.stage];
       const lookAtP = () => { G.faceYaw = Math.atan2(toP.x, toP.z); G.lookAt = this.headOf(p); };
+      G.presence.scan = D.state === 'peek' && !los && D.t > 0.6;
       switch (D.state) {
+        case 'pose2': { // standing in the open: a look, then smoke
+          G.forceCrouch = 0; G.aimHold = 0.2; lookAtP();
+          if (D.t > 1.6) this._ghostMove(true);
+          break;
+        }
+        case 'pose3': {
+          G.forceCrouch = 0; G.aimHold = 0.15; lookAtP();
+          if (D.t > 0.45 && G.parts.shroud.visible) this._dropShroud(G);
+          if (D.t > 1.15 && !D.cracked) { D.cracked = true; G.presence.play('neckCrack'); }
+          if (D.t > 2.4) { D.cracked = false; this._ghostStalk(); }
+          break;
+        }
+        case 'stalk': { // walking at you. Not running. Rifle low, eyes on you the whole way
+          G.forceCrouch = 0; G.aimHold = 0.3; G.lookAt = this.headOf(p);
+          if (!G.route.length || D.t > 6 || dist < 11) { G.route = []; D.state = 'peek'; D.t = 0.3; D.shots = 0; }
+          break;
+        }
+        case 'follow': { // he holds the shot a beat after it's gone
+          lookAtP(); G.aimHold = 1;
+          if (D.t > 0.45) { D.state = 'cycle'; D.t = 0; G.presence.play('bolt'); }
+          break;
+        }
         case 'move': {
           a.crouch = 0; G.aimHold = 0; G.faceYaw = null;
           if (!G.route.length || D.t > 9) {
@@ -469,7 +542,7 @@ export const ChapterFive = {
         case 'peek': { // rises to aim over the rock
           G.forceCrouch = 0.25; lookAtP(); G.aimHold = 1;
           if (D.t > 0.35) {
-            if (los) { D.state = 'aim'; D.t = 0; A.ghostAim(G.position.clone().setY(G.position.y + 1.4)); }
+            if (los) { D.state = 'aim'; D.t = 0; A.ghostAim(G.position.clone().setY(G.position.y + 1.4)); G.presence.play('exhale'); }
             else if (D.t > 1.6 + (D.stage === 3 ? 0 : 1.2)) {
               // patient, but not forever: if you stay hidden, he repositions to flank
               if (hideT > 6 && !D.said.wait) { D.said.wait = true; this.bark('The Ghost', 'I can wait.', COL.ghost, 2.0, 'ghost'); }
@@ -486,17 +559,20 @@ export const ChapterFive = {
             if (D.t > aimTime + 0.9) { this._glint(0); D.state = 'peek'; D.t = 0; }
             break;
           }
-          if (D.t >= aimTime) { this._ghostFire(D); D.state = 'cycle'; D.t = 0; D.shots++; }
+          if (D.t >= aimTime) { this._ghostFire(D); D.state = 'follow'; D.t = 0; D.shots++; }
           break;
         }
         case 'cycle': { // working the bolt: your window
           G.aimHold = 0.5; lookAtP(); this._glint(0);
-          if (D.t > 0.15 && !D.bolted) { D.bolted = true; A.boltCycle(G.position.clone().setY(G.position.y + 1.4)); a.recoil = 0.5; }
-          if (D.t > 1.15) {
+          if (!D.bolted) { D.bolted = true; A.boltCycle(G.position.clone().setY(G.position.y + 1.4)); }
+          if (D.t > 1.0) {
             D.bolted = false;
             const maxShots = D.stage === 1 ? 2 : D.stage === 2 ? 2 : 1;
-            if (D.shots >= maxShots) this._ghostMove(D.stage >= 2);
-            else { D.state = 'peek'; D.t = 0; }
+            if (D.shots >= maxShots) {
+              // the last stage alternates: walk straight at you, or vanish to a new angle
+              if (D.stage === 3 && !D.stalked && dist > 14) { D.stalked = true; this._ghostStalk(); }
+              else { D.stalked = false; this._ghostMove(D.stage >= 2); }
+            } else { D.state = 'peek'; D.t = 0; }
           }
           break;
         }
@@ -542,6 +618,19 @@ export const ChapterFive = {
     this._nest = nest;
     G.goTo(this._routeTo(nest.pos), D.stage === 3 ? 5.8 : 5.0);
     D.state = 'move'; D.t = 0;
+  },
+
+  // stage three: he leaves cover and walks toward you, to about twelve metres
+  _ghostStalk() {
+    const G = this.ghost, D = this.ghostState, p = this.g.player;
+    this._glint(0);
+    G.forceCrouch = 0; G.faceYaw = null;
+    const to = G.position.clone().sub(p.position).setY(0);
+    const d = to.length();
+    const dest = p.position.clone().addScaledVector(to.normalize(), Math.min(d, 12.5));
+    dest.y = this.g.terrain.getHeight(dest.x, dest.z);
+    G.goTo(this._routeTo(dest), 1.9);
+    D.state = 'stalk'; D.t = 0;
   },
 
   _ghostFire(D) {
@@ -638,7 +727,9 @@ export const ChapterFive = {
       const gp = G.position.clone();
       this.shot((t, o) => { o.pos.copy(gp).add(V(2.2, 1.6, 0)).lerp(p.position.clone().add(V(0, 1.6, 0)), 0.88); o.look.copy(gp).add(V(0, 1.2 + t * 0.1, 0)); o.fov = 26 - t * 6; }, 3.6);
       A.ghostWhistle(gp.clone().setY(gp.y + 1.4), 0.1, 2);
+      G.lookAt = this.headOf(p); G.forceCrouch = 0;
       await this.wait(1.2);
+      G.presence.play('nod'); // a small acknowledgement, across sixty metres
       await this.say('The Ghost', 'You again.', 2.2, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
     }, { canSkip: true });
     this.endCutscene({ yaw: Math.atan2(-(G.position.x - p.position.x), -(G.position.z - p.position.z)), pitch: -0.02 });
@@ -666,17 +757,27 @@ export const ChapterFive = {
       G.h.setWeaponModel(null);
       if (rifle) { rifle.position.copy(this.ground(gp.x + 0.9, gp.z + 0.4)).add(V(0, 0.05, 0)); rifle.rotation.set(0, 1.9, Math.PI / 2); g.scene.add(rifle); }
       G.faceYaw = Math.atan2(p.position.x - gp.x, p.position.z - gp.z); G.lookAt = this.headOf(p);
-      Object.assign(G.h.a, { kneel: 0.8, slump: 0.15, aim: 0, crouch: 0 });
+      // one knee down, forearm on the other, head bowed. Beaten, not broken.
+      Object.assign(G.h.a, { kneel: 0, slump: 0, aim: 0, crouch: 0, hurt: 0 });
+      G.forceCrouch = 0; G.aimHold = 0;
+      G.presence.setStance('oneKnee'); G.presence.knee = 1; G.presence.bow = 1;
+      GHOST_LOOK.rim.value = 0.3;
       const side = V(-n.z, 0, n.x);
       this.shot((t, o) => { o.pos.copy(p.position).addScaledVector(side, 1.4).addScaledVector(n, -1.2).add(V(0, 1.5, 0)); o.look.copy(gp).add(V(0, 0.9, 0)); o.fov = 40; }, 5);
       A.heartbeat(0.4, 0.45); A.heartbeat(1.5, 0.45);
       await this.wait(2.2);
       this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.4 - t * 0.25, 0.3, 0.05)); o.look.y -= 0.1; o.fov = 30; }, 6);
-      await this.wait(1.2);
+      await this.wait(0.6);
+      this.tween(G.presence, 'bow', 0, 1.6); // he lifts his head, in his own time
+      await this.wait(1.6);
       await this.say('The Ghost', 'Enough.', 1.8, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
       this.shot((t, o) => { o.look.copy(this.faceCam(p, o.pos, 1.2, 0.3, 0.02)); o.fov = 34; }, 3);
       await this.say('You', 'It\'s over. Who are you?', 2.4, { color: COL.you, voice: 'you', delivery: 'dry', actor: p });
       this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 1.2 - t * 0.2, -0.25, 0.04)); o.fov = 28; }, 7);
+      // he stands. Slowly, with a rifle pointed at him, as if it isn't
+      G.presence.setStance('stand');
+      await this.wait(1.6);
+      G.presence.play('capTouch');
       await this.wait(0.8);
       await this.say('The Ghost', 'Not today.', 2.0, { color: COL.ghost, voice: 'ghost', delivery: 'calm', actor: G });
       // the pin: smoke, all at once
@@ -694,6 +795,7 @@ export const ChapterFive = {
       const casingAt = gp.clone();
       G.goTo(this._routeTo(MP.spots.escape), 3.2);
       G.h.a.kneel = 0; G.h.a.slump = 0; G.faceYaw = null; G.lookAt = null;
+      GHOST_LOOK.rim.value = 0.16;
       G.h.root.visible = false; // the smoke takes him
       const steps = 5;
       for (let i = 0; i < steps; i++) setTimeout(() => A.enabled && A.ghostWhistle(MP.spots.escape.clone().lerp(casingAt, 1 - i / steps).setY(casingAt.y + 2), 0.06 / (i + 1), 0), i * 50);

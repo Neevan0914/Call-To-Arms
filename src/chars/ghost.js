@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { buildRifle } from './weapons.js';
-import { uniform, materialColor, positionWorld, smoothstep, mix, vec4, vec3, float } from 'three/tsl';
+import {
+  uniform, materialColor, positionWorld, positionLocal, smoothstep, mix, vec4, vec3, float, abs, dot, clamp, sin, time,
+  normalView, positionViewDirection,
+} from 'three/tsl';
+
+// A cold rim of light along his silhouette: he stands out against the hills and the mist,
+// stronger in cutscenes (GHOST_LOOK.rim is driven by the story), never on the face itself.
+export const GHOST_LOOK = { rim: uniform(0.16), sway: uniform(0) };
+const RIM_COL = vec3(0.62, 0.68, 0.74);
+const rimTerm = () => float(1).sub(abs(dot(normalView, positionViewDirection))).pow(3.0).mul(GHOST_LOOK.rim);
 
 // The Ghost: a Kharzan marksman the whole front tells stories about. Built on the regular
 // soldier model, then dressed so he reads differently from any other figure at a distance:
@@ -45,6 +54,15 @@ function ghostMaterials() {
     glass: new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.05, metalness: 0.9 }),
     wrap: new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }),
   };
+  for (const k of ['shroud', 'cap', 'wrap']) MATS[k].emissiveNode = RIM_COL.mul(rimTerm());
+  // the shroud stirs: the hem lifts and swings in the air, and trails when he moves
+  const hem = clamp(float(0.335).sub(positionLocal.y).div(0.835), 0.0, 1.0).pow(2.0);
+  const sway = vec3(
+    sin(time.mul(1.7).add(positionLocal.z.mul(6.0))).mul(0.018),
+    0,
+    sin(time.mul(1.25).add(positionLocal.x.mul(5.0))).mul(0.03).sub(GHOST_LOOK.sway.mul(0.06)),
+  ).mul(hem);
+  MATS.shroud.positionNode = positionLocal.add(sway);
   return MATS;
 }
 
@@ -71,6 +89,7 @@ function shadowFace(h) {
       if (!done.has(m)) {
         const c = m.clone();
         c.colorNode = materialColor.mul(vec4(vec3(k), 1));
+        c.emissiveNode = RIM_COL.mul(rimTerm()).mul(mix(float(1), float(0.15), dark));
         done.set(m, c);
       }
       return done.get(m);

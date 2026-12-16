@@ -438,7 +438,14 @@ export class Humanoid {
     this.mount.rotation.set(rx, ry, rz);
   }
 
+  // `extraPose(dt, humanoid)`, if set, runs after the full pose each frame: a hook for
+  // character-specific layers (the Ghost's gestures and stances) that leaves everyone else alone.
   update(dt) {
+    this._update(dt);
+    if (this.extraPose) this.extraPose(dt, this);
+  }
+
+  _update(dt) {
     const a = this.a;
     this.t += dt;
     const dead = a.dead;
