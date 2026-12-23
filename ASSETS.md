@@ -2,8 +2,8 @@
 
 **Already in the game:** soldiers (rifleman, gunner), rifle, Rkm M28, sabre and scabbard,
 four helmets (flared for the Kharzan, crested for the captain, deep for the sergeant, brodie for
-the sentries), pine, birch, oak, two bushes, two ferns, three rocks, six PBR ground sets and the
-sky (rendered as a golden-hour "morning" variant to match the game's sun).
+the sentries), pine, birch, oak, two bushes, two ferns, three rocks, six PBR ground sets, six generated
+building surfaces (planks, log walls, masonry, shingles, sandbags, bark) and the sky (rendered as a golden-hour "morning" variant to match the game's sun).
 
 **Still welcome:** rigged soldiers with real animations (the game rigs the static ones itself),
 an officer's peaked cap, crates, barrels, sandbags and fort buildings.

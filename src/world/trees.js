@@ -15,6 +15,7 @@ export const SPECIES = {
   oak: { trunkR: 0.42, wind: 0.016, transl: 0.6 },
 };
 
+const PINE_BARK = new THREE.Color(0.5, 0.78, 1.0); // the model's bark is brick red; bring it to grey-brown
 const FRAMES = 8;
 
 // Dithered LOD cross-fade. aFade <= 1: keep pixels whose dither value < aFade;
@@ -122,6 +123,7 @@ export class TreeSystem {
           if (m.alphaTest > 0) m.alphaTest = Math.max(m.alphaTest, 0.4);
           windify(m, uniforms, SPECIES[name].wind, Hh, SPECIES[name].transl);
         }
+        else if (name === 'pine') m.color.multiply(PINE_BARK);
         ditherFade(m);
       }
       for (const [li, parts] of [[0, parts0], [1, parts1]]) {

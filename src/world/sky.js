@@ -15,7 +15,7 @@ function horizonColor(img) {
     const row = ctx.getImageData(0, Math.floor(h * 0.47), w, 3).data;
     let r = 0, g = 0, b = 0, n = 0;
     for (let i = 0; i < row.length; i += 4) { r += row[i]; g += row[i + 1]; b += row[i + 2]; n++; }
-    return new THREE.Color().setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace).multiplyScalar(1.1);
+    return new THREE.Color().setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace);
   } catch (e) {
     return new THREE.Color(0x9fb0b4);
   }
@@ -41,15 +41,15 @@ export class Atmosphere {
       skyTex.mapping = THREE.EquirectangularReflectionMapping;
       skyTex.colorSpace = THREE.SRGBColorSpace;
       scene.background = skyTex;
-      scene.backgroundIntensity = 1.2;
+      scene.backgroundIntensity = 1.08;
       const rotY = (sunU - 0.5) * Math.PI * 2 - Math.atan2(this.sunDir.z, this.sunDir.x);
       scene.backgroundRotation.set(0, rotY, 0);
       scene.environmentRotation.set(0, rotY, 0);
-      this.fogColor.copy(horizonColor(skyTex.image));
+      this.fogColor.copy(horizonColor(skyTex.image)).lerp(new THREE.Color(0x9ab4cf), 0.55); // distance goes blue, not grey
       if (hdr) {
         hdr.mapping = THREE.EquirectangularReflectionMapping;
         scene.environment = hdr; // pre-filtered (PMREM) by the renderer
-        scene.environmentIntensity = 0.55;
+        scene.environmentIntensity = 0.7;
       } else {
         scene.environment = skyTex;
         scene.environmentIntensity = 0.5;
@@ -58,7 +58,7 @@ export class Atmosphere {
       scene.background = new THREE.Color(0x9fb0b4);
     }
 
-    this.sun = new THREE.DirectionalLight(0xffdcb2, 3.9);
+    this.sun = new THREE.DirectionalLight(0xffdfb8, 4.3);
     this.sun.castShadow = true;
     this.shadowExtent = 60;
     const cam = this.sun.shadow.camera;
@@ -89,11 +89,11 @@ export class Atmosphere {
 
     // Fog: scene.fog stays as the tunable (colour, density) other code reads/writes;
     // the actual shading is the node below.
-    scene.fog = new THREE.FogExp2(this.fogColor, 0.0037);
+    scene.fog = new THREE.FogExp2(this.fogColor, 0.0031);
     this.fogU = {
       color: uniform(new THREE.Color()), density: uniform(0.0037),
       heightD: uniform(0.0012), falloff: uniform(0.13), baseH: uniform(0),
-      sunDir: uniform(this.sunDir.clone()), sunCol: uniform(new THREE.Color(1.0, 0.8, 0.55)), sunAmt: uniform(0.36),
+      sunDir: uniform(this.sunDir.clone()), sunCol: uniform(new THREE.Color(1.0, 0.8, 0.55)), sunAmt: uniform(0.3),
     };
     if (!new URLSearchParams(location.search).has('nofog')) scene.fogNode = this._fogNode();
     this._c = new THREE.Vector3();
@@ -161,21 +161,21 @@ export class Atmosphere {
     scene.backgroundRotation.set(0, 0, 0);
     scene.environmentRotation.set(0, 0, 0);
     scene.environment = nightTex;
-    scene.environmentIntensity = 3.6;
-    this.fogColor.set(0x1f3361);
+    scene.environmentIntensity = 3.2;
+    this.fogColor.set(0x1b2b48);
     scene.fog.color.copy(this.fogColor);
     scene.fog.density = 0.0040;
     this.fogU.heightD.value = 0.003; // moonlit ground mist
     this.fogU.sunAmt.value = 0.25;
-    this.fogU.sunCol.value.set(0.35, 0.45, 0.8);
-    this.hemi.color.set(0x8aa4ea); this.hemi.groundColor.set(0x363e54); this.hemi.intensity = 2.5;
-    this.sun.color.set(0xa8c0ff); this.sun.intensity = 2.8;
+    this.fogU.sunCol.value.set(0.36, 0.44, 0.66);
+    this.hemi.color.set(0x93a8d6); this.hemi.groundColor.set(0x3a3f4c); this.hemi.intensity = 2.2;
+    this.sun.color.set(0xb9ccfa); this.sun.intensity = 3.6;
     this.night = true;
   }
 
   // Swap the sky at runtime (Chapter IV's sunset walk): new panorama + IBL, the light moves
   // to the painted sun (azimuth `az`), with its elevation kept above `minEl` for shadows.
-  setSky(renderer, { ldr, hdr, sunU, sunEl }, { az = 128, minEl = 9, sunColor = 0xffa868, sunI = 3.2, hemi = [0x9aa8c8, 0x5a3c2a, 0.85], envI = 0.95, fogD = 0.0034 } = {}) {
+  setSky(renderer, { ldr, hdr, sunU, sunEl }, { az = 128, minEl = 9, sunColor = 0xffa868, sunI = 3.2, hemi = [0x9aa8c8, 0x5a3c2a, 0.85], envI = 0.95, fogD = 0.0027 } = {}) {
     const scene = this.scene;
     this._saveDay();
     const el = Math.max(minEl, sunEl);
@@ -191,7 +191,7 @@ export class Atmosphere {
     this.fogColor.copy(horizonColor(ldr.image));
     scene.fog.color.copy(this.fogColor); scene.fog.density = fogD;
     this.fogU.sunCol.value.set(sunColor).multiplyScalar(1.2);
-    this.fogU.sunAmt.value = 0.62; // the low sun lights up the haze
+    this.fogU.sunAmt.value = 0.4; // the low sun lights up the haze
     this.fogU.heightD.value = 0.0014;
     this.hemi.color.set(hemi[0]); this.hemi.groundColor.set(hemi[1]); this.hemi.intensity = hemi[2];
     this.sun.color.set(sunColor); this.sun.intensity = sunI;
@@ -205,7 +205,7 @@ export class Atmosphere {
     this.setDay();
     this.sunDir.copy(this._daySunDir);
     this.fogU.sunCol.value.set(1.0, 0.8, 0.55);
-    this.fogU.sunAmt.value = 0.36;
+    this.fogU.sunAmt.value = 0.3;
     void scene;
   }
 

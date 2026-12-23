@@ -43,9 +43,9 @@ const MODEL_MAP = {
 };
 
 const QUALITY = {
-  high: { pr: 1.5, grass: 200000, shadow: 'high' },
-  medium: { pr: 1.0, grass: 120000, shadow: 'medium' },
-  low: { pr: 0.75, grass: 45000, shadow: 'low' },
+  high: { pr: 1.5, grass: 170000, meadow: 52000, shadow: 'high' },
+  medium: { pr: 1.0, grass: 95000, meadow: 26000, shadow: 'medium' },
+  low: { pr: 0.75, grass: 40000, meadow: 0, shadow: 'low' },
 };
 const DIFF = {
   easy: { damageScale: 0.55, enemyAccuracy: 0.65 },
@@ -97,7 +97,7 @@ export class Game {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap; // filtered with shadow.radius
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.12;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.container.appendChild(renderer.domElement);
 
@@ -116,6 +116,8 @@ export class Game {
     ]);
     this.assets = assets;
     this.groundTex = tex.ground;
+    this.T.surfaces = tex.surfaces;
+    this.T.ground = tex.ground;
     setWeaponAssets(this.assets);
     const embedded = window.__CTA_ASSETS || {};
     this._voiceLoad = (audio) => audio.loadVoices((path) => embedded[path] || path);
@@ -141,6 +143,8 @@ export class Game {
     progress(0.5, 'Growing the Thornwood…'); await nextFrame();
     this.vegetation = new Vegetation(this.scene, this.terrain, this.physics, this.T, this.settings.quality, this.assets, renderer, this.atmo.sunDir);
     this.grass = new Grass(this.scene, this.terrain, Q.grass, { ground: tex.ground, macro: this.T.macro });
+    this.meadow = new Grass(this.scene, this.terrain, Q.meadow, { ground: tex.ground, macro: this.T.macro, far: true });
+    this.camera.layers.enable(1); // grass
     if (this.vegetation.treeSystem) await this.vegetation.treeSystem.bake(renderer);
 
     progress(0.62, 'Raising Fort Velmar…'); await nextFrame();
@@ -225,7 +229,7 @@ export class Game {
     this.post.world.rayScale = 1;
     this.effects.setDay();
     this.audio.setDay();
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
   }
 
   // Chapter IV: the walk home at sunset, the sun low in the west ahead of you
@@ -236,11 +240,11 @@ export class Game {
     this.atmo.setSky(this.renderer, sky, { az: 262 });
     const d = this.atmo.sunDir;
     SUN_UNIFORMS.uSunDir.value.copy(d);
-    SUN_UNIFORMS.uSunCol.value.set(1.0, 0.62, 0.36).multiplyScalar(2.4);
+    SUN_UNIFORMS.uSunCol.value.set(1.0, 0.62, 0.36).multiplyScalar(1.2);
     if (this.vegetation.treeSystem) this.vegetation.treeSystem.setSunset(d);
     this.post.world.sunDir.copy(d);
     this.post.world.sunColor.set(1.0, 0.62, 0.35);
-    this.post.world.rayScale = 1.3;
+    this.post.world.rayScale = 0.45;
     this.renderer.toneMappingExposure = 1.0;
   }
 
@@ -256,7 +260,7 @@ export class Game {
       this.post.world.sunDir.copy(this.atmo.sunDir);
       this.post.world.sunColor.set(1.0, 0.78, 0.5);
       this.post.world.rayScale = 1;
-      this.renderer.toneMappingExposure = 1.05;
+      this.renderer.toneMappingExposure = 1.12;
     }
     this.audio.setDay();
   }
@@ -268,6 +272,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr));
     this.atmo.setShadowQuality(Q.shadow);
     this.grass.setCount(Q.grass);
+    this.meadow.setCount(Q.meadow);
     this.post.setQuality(q);
     this.onResize();
     this.saveSettings();
@@ -440,6 +445,7 @@ export class Game {
     this.skyBodies.update(this.camera);
     this.vegetation.update(dt, this.camera);
     this.grass.update(dt, this.camera, this.player.position);
+    this.meadow.update(dt, this.camera, this.player.position);
     this.input.endFrame();
     this.post.render(realDt);
   }

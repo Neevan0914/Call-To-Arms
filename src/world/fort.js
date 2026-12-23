@@ -3,18 +3,27 @@ import { uniform, positionGeometry, sin, cos, abs, vec3, normalize, transformNor
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
 import { FORT } from './terrain.js';
+import { buildingMaterials, crateGeometry, barrelGeometry, hoopGeometry, boulderGeometry, rockSurface } from './surfaces.js';
 
-// Box geometry with world-scale box-projected UVs (so textures don't stretch).
-export function boxUV(w, h, d, scale = 1.5) {
+// Box geometry with world-scale box-projected UVs (so textures don't stretch). The grain
+// runs along u: posts, and anything with `upright`, get it turned to run up the box.
+export function boxUV(w, h, d, scale = 1.5, upright = Math.max(w, d) < 0.7 && h > Math.max(w, d) * 1.6) {
   const g = new THREE.BoxGeometry(w, h, d);
   const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i));
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    if (ax > 0.5) uv.setXY(i, z / scale, y / scale);
-    else if (ay > 0.5) uv.setXY(i, x / scale, z / scale);
-    else uv.setXY(i, x / scale, y / scale);
+    let a = ax > 0.5 ? z : x, b = ay > 0.5 ? z : y;
+    if (ay > 0.5 ? d > w * 2 && w < 0.7 : upright) [a, b] = [b, a];
+    uv.setXY(i, a / scale, b / scale);
   }
+  return g;
+}
+
+// A roof slab. `dir`: which way (+z or -z) is downhill, so the shingles overlap the right way.
+export function roofUV(w, h, d, scale, dir) {
+  const g = boxUV(w, h, d, scale), uv = g.attributes.uv, n = g.attributes.normal;
+  if (dir > 0) for (let i = 0; i < uv.count; i++) if (Math.abs(n.getY(i)) > 0.5) uv.setY(i, -uv.getY(i));
   return g;
 }
 
@@ -69,6 +78,8 @@ export class Fort {
       dark: new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 1 }),
       glow: new THREE.MeshStandardMaterial({ color: 0x331a05, emissive: 0xffa040, emissiveIntensity: 2.5 }),
     };
+    Object.assign(mats, buildingMaterials(T.surfaces));
+    mats.rock = T.ground ? rockSurface(T.ground) : mats.stone;
     this.mats = mats;
     const B = new Batcher();
     const W = (lx, lz) => [cx + lx, cz + lz]; // local -> world xz
@@ -161,7 +172,7 @@ export class Fort {
     // ---------------- Gatehouse ----------------
     for (const sx of [-3.9, 3.9]) {
       const [gx, gz] = W(sx, H);
-      B.add(boxUV(0.65, 8.4, 0.65), mats.bark, M(gx, y0 + 3.6, gz));
+      B.add(boxUV(0.65, 8.4, 0.65, 1.5, false), mats.bark, M(gx, y0 + 3.6, gz));
       addBoxL(sx - 0.4, H - 0.4, sx + 0.4, H + 0.4, 8);
     }
     {
@@ -174,7 +185,7 @@ export class Fort {
       B.add(boxUV(0.12, 1.1, 3.2), mats.plank, M(gx + 4.3, y0 + 7.1, gz - 0.6));
       // little roof
       B.add(boxUV(9.4, 0.12, 2.3), mats.roof, M(gx, y0 + 9.0, gz - 1.6, -0.45, 0, 0));
-      B.add(boxUV(9.4, 0.12, 2.3), mats.roof, M(gx, y0 + 9.0, gz + 0.4, 0.45, 0, 0));
+      B.add(roofUV(9.4, 0.12, 2.3, 1.5, 1), mats.roof, M(gx, y0 + 9.0, gz + 0.4, 0.45, 0, 0));
       for (const sx of [-4.1, 4.1]) for (const sz of [-1.9, 0.8]) B.add(boxUV(0.18, 2.2, 0.18), mats.plank, M(gx + sx, y0 + 7.7, gz + sz));
       this.gateTop = new THREE.Vector3(gx, y0 + 6.6, gz - 0.6);
     }
@@ -213,7 +224,7 @@ export class Fort {
       const [tx, tz] = W(sx * (H - 1.6), sz * (H - 1.6));
       const s = 2.4;
       for (const ox of [-s, s]) for (const oz of [-s, s]) {
-        B.add(boxUV(0.35, 9.6, 0.35), mats.bark, M(tx + ox, y0 + 4.6, tz + oz));
+        B.add(boxUV(0.35, 9.6, 0.35, 1.5, false), mats.bark, M(tx + ox, y0 + 4.6, tz + oz));
       }
       physics.addBox(new THREE.Vector3(tx - s - 0.3, y0 - 1, tz - s - 0.3), new THREE.Vector3(tx - s + 0.3, y0 + 9, tz - s + 0.3));
       physics.addBox(new THREE.Vector3(tx + s - 0.3, y0 - 1, tz - s - 0.3), new THREE.Vector3(tx + s + 0.3, y0 + 9, tz - s + 0.3));
@@ -244,13 +255,13 @@ export class Fort {
       const add = (geo, mat, m) => local.push([geo, mat, m]);
       add(boxUV(w, h, d, 1.2), mats.logs, M(0, h / 2, 0));
       // corner posts
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(boxUV(0.34, h + 0.2, 0.34), mats.bark, M(sx * w / 2, h / 2, sz * d / 2));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(boxUV(0.34, h + 0.2, 0.34, 1.5, false), mats.bark, M(sx * w / 2, h / 2, sz * d / 2));
       // roof (gable along x)
       const roofH = opts.roofH || 1.8;
       const slope = Math.hypot(d / 2 + 0.6, roofH);
       const ang = Math.atan2(roofH, d / 2 + 0.6);
       add(boxUV(w + 1.0, 0.14, slope, 1.4), mats.roof, M(0, h + roofH / 2, -(d / 2 + 0.6) / 2, -ang, 0, 0));
-      add(boxUV(w + 1.0, 0.14, slope, 1.4), mats.roof, M(0, h + roofH / 2, (d / 2 + 0.6) / 2, ang, 0, 0));
+      add(roofUV(w + 1.0, 0.14, slope, 1.4, 1), mats.roof, M(0, h + roofH / 2, (d / 2 + 0.6) / 2, ang, 0, 0));
       // gable triangles
       const tri = new THREE.Shape();
       tri.moveTo(-d / 2, 0); tri.lineTo(d / 2, 0); tri.lineTo(0, roofH); tri.closePath();
@@ -261,7 +272,7 @@ export class Fort {
       add(tg, mats.logs, M(w / 2 - 0.1, h, 0));
       add(tg, mats.logs, M(-w / 2 - 0.1, h, 0));
       // door on +z side
-      add(boxUV(1.2, 2.1, 0.08), mats.plank, M(opts.doorX || 0, 1.05, d / 2 + 0.03));
+      add(boxUV(1.2, 2.1, 0.08, 1.5, true), mats.plank, M(opts.doorX || 0, 1.05, d / 2 + 0.03));
       add(boxUV(1.45, 0.16, 0.14), mats.plank, M(opts.doorX || 0, 2.2, d / 2 + 0.05));
       // windows
       for (const wx of opts.windows || [-w / 3, w / 3]) {
@@ -349,22 +360,20 @@ export class Fort {
     sandWall(-14, 26, 3, 0.4, 3);
 
     // ---------------- Props ----------------
-    const crate = boxUV(1, 1, 1, 0.9);
+    const crate = crateGeometry();
     const addCrate = (lx, lz, s, ry, stack = 1) => {
       const [x, z] = W(lx, lz);
       const gy = terrain.getHeight(x, z);
       for (let k = 0; k < stack; k++) B.add(crate, mats.plank, M(x, gy + s / 2 + k * s, z, 0, ry + k * 0.3, 0, s, s, s));
       physics.addBox(new THREE.Vector3(x - s * 0.6, gy - 0.5, z - s * 0.6), new THREE.Vector3(x + s * 0.6, gy + s * stack, z + s * 0.6));
     };
-    const barrel = new THREE.CylinderGeometry(0.33, 0.33, 0.95, 12);
-    const bU = barrel.attributes.uv;
-    for (let i = 0; i < bU.count; i++) bU.setXY(i, bU.getX(i) * 2.5, bU.getY(i) * 0.9);
-    const band = new THREE.CylinderGeometry(0.345, 0.345, 0.05, 12, 1, true);
+    const barrel = barrelGeometry();
+    const bands = [-0.36, -0.17, 0.17, 0.36].map(hoopGeometry);
     const addBarrel = (lx, lz) => {
       const [x, z] = W(lx, lz);
       const gy = terrain.getHeight(x, z);
       B.add(barrel, mats.plank, M(x, gy + 0.47, z));
-      B.add(band, mats.metal, M(x, gy + 0.2, z)); B.add(band, mats.metal, M(x, gy + 0.75, z));
+      for (const b of bands) B.add(b, mats.metal, M(x, gy + 0.47, z));
       physics.addCircle(x, z, 0.38, 1, 'wood');
     };
     addCrate(14, 3, 1.0, 0.2, 2); addCrate(15.4, 4.4, 0.9, -0.3); addCrate(13.2, 5.0, 0.8, 0.5);
@@ -417,7 +426,7 @@ export class Fort {
       const gy = terrain.getHeight(x, z);
       for (let i = 0; i < 10; i++) {
         const a = (i / 10) * Math.PI * 2;
-        B.add(new THREE.DodecahedronGeometry(0.18, 0), mats.stone, M(x + Math.cos(a) * 0.65, gy + 0.08, z + Math.sin(a) * 0.65, rnd(), rnd(), rnd()));
+        B.add(boulderGeometry(i, 5).scale(0.2, 0.17, 0.2), mats.rock, M(x + Math.cos(a) * 0.65, gy + 0.08, z + Math.sin(a) * 0.65, rnd(), rnd(), rnd()));
       }
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;

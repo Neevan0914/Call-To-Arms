@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
 import { HQ } from './terrain.js';
 import { boxUV, Batcher, M } from './fort.js';
+import { waterMaterial } from './surfaces.js';
 
 // Chapter IV: Hollin Ridge's west approach, dug in during the two days the warning bought.
 // From the fort outward (west): a sandbag fire trench, a flooded moat between earth banks,
@@ -26,7 +27,7 @@ export class Defenses {
     const B = new Batcher();
     const H = (x, z) => terrain.getHeight(x, z);
     const dirt = new THREE.MeshStandardMaterial({ map: T.dirt || null, color: 0x6a5238, roughness: 1 });
-    const water = new THREE.MeshStandardMaterial({ color: 0x15242a, roughness: 0.06, metalness: 0.55 });
+    const water = waterMaterial({ deep: [0.022, 0.024, 0.017], shallow: [0.05, 0.05, 0.036], ripple: 0.012 }).material;
     const wireMat = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.6, metalness: 0.7 });
     this.colliderBoxes = [];
     const solid = (min, max, type) => { this.colliderBoxes.push([min, max, type]); };

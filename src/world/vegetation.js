@@ -9,6 +9,7 @@ import { mulberry32, Simplex2 } from '../core/noise.js';
 import { WORLD_SIZE, SEG, FORT, SPAWN, BOUND } from './terrain.js';
 import { TreeSystem, SPECIES } from './trees.js';
 import { bakedMeshes } from '../core/assets.js';
+import { surface } from './surfaces.js';
 
 const TILE = 100;
 
@@ -326,8 +327,12 @@ export class Vegetation {
     this.tiles = [];
     const rnd = mulberry32(1234);
 
-    const barkMat = new THREE.MeshStandardMaterial({ map: T.bark, normalMap: T.barkN, roughness: 0.95, color: 0xb8a690 });
-    barkMat.map.repeat.set(2, 3); barkMat.normalMap.repeat.set(2, 3);
+    let barkMat;
+    if (T.surfaces) barkMat = surface(T.surfaces.bark, { tone: 0xc9bba6, repeat: [1.5, 2.5], moss: 0.7 });
+    else {
+      barkMat = new THREE.MeshStandardMaterial({ map: T.bark, normalMap: T.barkN, roughness: 0.95, color: 0xb8a690 });
+      barkMat.map.repeat.set(2, 3); barkMat.normalMap.repeat.set(2, 3);
+    }
     const pineMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
     const bushMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
@@ -594,18 +599,22 @@ export class Vegetation {
 // GPU grass that wraps around the camera. Heights/density come from a data texture.
 // Curved, tapered blades grow in clumps; their colour comes from the grass ground texture
 // under them (so the meadow and the terrain read as one surface), darker at the roots,
-// sun-bleached at the tips, and they glow when backlit. Shorter and denser than before.
+// sun-bleached at the tips, and they glow when backlit. Two rings share this class: fine
+// blades around the camera, and (`far`) broad tufts that carry the meadow on to 90 m, so the
+// field no longer stops in a line where the blades end.
 export class Grass {
-  constructor(scene, terrain, count, { ground = null, macro = null } = {}) {
-    this.area = 60;
-    const segs = 5;
+  constructor(scene, terrain, count, { ground = null, macro = null, far = false } = {}) {
+    this.area = far ? 180 : 60;
+    this.far = far;
+    const segs = far ? 2 : 3, blades = far ? 3 : 2;
     const pos = [], uv = [], idx = [];
-    for (let i = 0; i <= segs; i++) {
+    // z holds the blade's number within its tuft
+    for (let q = 0; q < blades; q++) for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const w = 0.5 * (1 - Math.pow(t, 1.4) * 0.97); // tapered to a point
-      pos.push(-w, t, 0, w, t, 0);
+      const w = 0.5 * (1 - Math.pow(t, 1.6) * 0.97); // tapered to a point
+      pos.push(-w, t, q, w, t, q);
       uv.push(0, t, 1, t);
-      if (i < segs) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+      if (i < segs) { const b = (q * (segs + 1) + i) * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
     }
     const base = new THREE.BufferGeometry();
     base.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -615,9 +624,9 @@ export class Grass {
     g.index = base.index;
     g.attributes.position = base.attributes.position;
     g.attributes.uv = base.attributes.uv;
-    this.maxCount = 220000;
+    this.maxCount = far ? 60000 : 180000;
     const off = new Float32Array(this.maxCount * 4);
-    const rnd = mulberry32(99);
+    const rnd = mulberry32(far ? 98 : 99);
     for (let i = 0; i < this.maxCount; i++) {
       off[i * 4] = rnd() * this.area; off[i * 4 + 1] = rnd() * this.area;
       off[i * 4 + 2] = rnd(); off[i * 4 + 3] = rnd();
@@ -644,17 +653,20 @@ export class Grass {
       return mix(mix(ta, tb, f.x), mix(tc, td, f.x), f.y);
     };
     const hash1 = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
-    const wp = U.uCenter.xz.add(mod(off4.xy.sub(U.uCenter.xz).add(U.uArea.mul(0.5)), U.uArea)).sub(U.uArea.mul(0.5));
+    const bl = positionGeometry.z;
+    const wp0 = U.uCenter.xz.add(mod(off4.xy.sub(U.uCenter.xz).add(U.uArea.mul(0.5)), U.uArea)).sub(U.uArea.mul(0.5));
+    const r = fract(off4.w.add(bl.mul(0.377)));
+    const wp = wp0.add(vec2(cos(r.mul(41.0)), sin(r.mul(41.0))).mul(bl.mul(far ? 0.22 : 0.09)));
     const td = sampleTerrain(wp);
     const dist = length(wp.sub(U.uCenter.xz));
-    const fade = float(1).sub(smoothstep(U.uArea.mul(0.3), U.uArea.mul(0.5), dist));
+    const fade = far ? smoothstep(17.0, 27.0, dist).mul(float(1).sub(smoothstep(62.0, 88.0, dist)))
+      : float(1).sub(smoothstep(U.uArea.mul(0.34), U.uArea.mul(0.5), dist));
     const keep = step(off4.z, td.g.mul(1.08));
     // clumps (~1.2 m cells): shared height, lean and hue
     const cell = floor(wp.div(1.2));
     const ch = hash1(cell), ch2 = hash1(cell.add(17.3));
-    const r = off4.w;
-    const bladeH = mix(0.2, 0.62, pow(r, 1.3)).mul(mix(0.65, 1.3, ch)).mul(mix(1.0, 0.65, td.b)).mul(fade).mul(keep);
-    const bladeW = mix(0.03, 0.065, fract(r.mul(7.3))).mul(step(0.001, bladeH));
+    const bladeH = mix(0.16, 0.6, pow(r, 1.6)).mul(mix(0.65, 1.3, ch)).mul(mix(1.0, 0.65, td.b)).mul(fade).mul(keep);
+    const bladeW = mix(far ? 0.07 : 0.016, far ? 0.15 : 0.038, fract(r.mul(7.3))).mul(step(0.001, bladeH));
     const ang = fract(off4.z.mul(13.7).add(r.mul(7.1))).mul(Math.PI * 2);
     const ca = cos(ang), sa = sin(ang);
     const t = positionGeometry.y;
@@ -685,7 +697,7 @@ export class Grass {
     const vRoot = varying(vec4(wp.x, wp.y, ch, r));
     const vDist = varying(dist);
 
-    const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.62, metalness: 0 });
+    const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: far ? 0.85 : 0.62, metalness: 0 });
     mat.positionNode = P;
     mat.normalNode = transformNormalToView(vN);
     // colour from the ground texture at the root
@@ -709,17 +721,22 @@ export class Grass {
     const rootCol = baseCol.mul(0.45);
     const col = mix(rootCol, tipCol, smoothstep(0.0, 1.0, vT)).mul(mix(0.85, 1.12, vRoot.w));
     // far blades converge to the ground colour so the field edge never shows
-    mat.colorNode = mix(col, baseCol, smoothstep(14.0, 28.0, vDist));
-    mat.aoNode = mix(0.45, 1.0, smoothstep(0.0, 0.55, vT));
+    // dead stalks among the green, and seed heads catching the light
+    const dry = smoothstep(0.86, 0.93, fract(vRoot.w.mul(9.7))).mul(0.55);
+    const col2 = mix(col, vec3(0.30, 0.24, 0.115).mul(mix(0.5, 1.15, vT)), dry);
+    mat.colorNode = far ? mix(col2, baseCol, smoothstep(35.0, 85.0, vDist).mul(0.8)) : mix(col2, mix(col2, baseCol, 0.35), smoothstep(14.0, 28.0, vDist));
+    mat.aoNode = mix(far ? 0.6 : 0.4, 1.0, smoothstep(0.0, 0.55, vT));
     mat.emissiveNode = translucency(0.9, 4).mul(vT);
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
+    this.mesh.layers.set(1); // the pond's mirror camera doesn't draw this layer
+    this.mesh.visible = count > 0;
     scene.add(this.mesh);
   }
 
-  setCount(n) { this.geometry.instanceCount = Math.min(n, this.maxCount); }
+  setCount(n) { this.geometry.instanceCount = Math.min(n, this.maxCount); this.mesh.visible = n > 0; }
 
   update(dt, camera, player) {
     this.uniforms.uTime.value += dt;
@@ -729,7 +746,7 @@ export class Grass {
     const f = this._f || (this._f = new THREE.Vector3());
     camera.getWorldDirection(f);
     f.y = 0; f.normalize();
-    c.addScaledVector(f, this.area * 0.18);
+    c.addScaledVector(f, this.far ? 0 : this.area * 0.18);
     if (player) this.uniforms.uPlayer.value.copy(player);
   }
 }

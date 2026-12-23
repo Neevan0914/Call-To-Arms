@@ -181,8 +181,8 @@ clearing the browser's site data erases it. The `?skip=` shortcuts never read or
 - Physical sky with image-based lighting, a golden-morning sun with soft shadows that
   follow the player, and exponential haze.
 - GPU-instanced forest in streaming tiles, with wind sway on pines, broadleaf trees,
-  bushes and ferns. Around the camera, about 140k wind-blown grass blades that bend
-  away from the player.
+  bushes and ferns. Around the camera, wind-blown grass that bends away from the player
+  (two blades per tuft, 170k tufts on High), and a ring of wider meadow tufts beyond it.
 - Splat-mapped terrain (grass, forest floor, dirt road with wheel ruts, rock) with
   anti-tiling, plus light shafts and drifting dust motes in the clearing.
 - Cascaded shadow maps (3 cascades on High, 2 on Medium), so trees cast shadows
@@ -192,6 +192,13 @@ clearing the browser's site data erases it. The `?skip=` shortcuts never read or
 - Backlit translucency on leaves, needles and grass. Tree LODs (detailed near,
   lightweight far) give a longer draw distance, and the forest floor has pebbles,
   fallen branches, mushrooms and wildflowers.
+- Generated PBR surfaces (`src/world/surfaces.js`) for log walls, planks, keep masonry,
+  shingles, sandbags and bark, with moss and grime, framed crates, hooped barrels and
+  faceted boulders.
+- The mill pond mirrors its banks (Medium and High), the moat ripples, and the night sky
+  has sharp, twinkling stars.
+- Layered explosions with scorch marks on the ground, smoke lit from one side, and
+  campfires with real flame shapes.
 - Post-processing: 4× MSAA, bloom, ACES tone mapping, split-tone grade, vignette,
   subtle chromatic aberration and film grain. Cutscenes add eyelid, blur and
   desaturation effects (waking up, the final shell blast).
@@ -216,7 +223,10 @@ because it's large. To rebuild the game-ready versions in `public/assets/`, run:
 node scripts/process-assets.mjs
 ```
 
-That script:
+The building surfaces are made from noise, with no third-party source. To rebuild them, run
+`python3 scripts/make-surfaces.py public/assets/textures` (needs numpy and Pillow).
+
+`process-assets.mjs`:
 - **Soldiers:** cuts them to about 25k triangles, plus a distant version of about 9k.
 - **Trees:** builds a near and a mid-distance version (the mid one thins leaf clusters
   and enlarges the ones it keeps), and repairs broken normals.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { positionGeometry, vec2, vec3, float, mix, smoothstep, abs, max, exp, materialColor, materialRoughness, texture, mx_noise_float } from 'three/tsl';
 import { bakedMeshes } from '../core/assets.js';
 import { BONE_NAMES } from './humanoid.js';
 
@@ -124,11 +125,20 @@ export function buildSoldierTemplate(lodScenes, H) {
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
       g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
       const mat = m.material;
-      if (mat.map) { textured.push({ geometry: g, material: mat, key: key || 'other' }); continue; }
+      if (mat.map) {
+        // the helmet's chin strap is textured leather: it belongs to the helmet too
+        if (key === 'leather') {
+          const [low, high] = splitByHeight(g, 1.47);
+          if (high) { textured.push({ geometry: high, material: mat, key: 'helmet' }); textured.push({ geometry: low, material: mat, key }); continue; }
+        }
+        textured.push({ geometry: g, material: mat, key: key || 'other' });
+        continue;
+      }
       // untextured: bake the material color into vertex colors so they can be merged
       const col = mat.color || new THREE.Color(1, 1, 1);
       const ca = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { ca[i * 3] = col.r; ca[i * 3 + 1] = col.g; ca[i * 3 + 2] = col.b; }
+      if (key === 'eye' || key === 'iris') shapeEye(pos, ca, key);
       g.setAttribute('color', new THREE.BufferAttribute(ca, 3));
       if (HELMET.test(matName)) { groups.helmet.push(g); continue; }
       // the helmet's chin strap/fittings live in leather/steel: move anything around the
@@ -137,7 +147,7 @@ export function buildSoldierTemplate(lodScenes, H) {
       if (high) groups.helmet.push(high);
       if (low) (PLAIN_METAL.test(matName) ? groups.metal : groups.plain).push(low);
     }
-    const parts = textured.map((t) => ({ geometry: t.geometry, material: CLOTH.test(t.key) ? clothify(t.material) : t.material, key: t.key }));
+    const parts = textured.map((t) => ({ geometry: t.geometry, material: CLOTH.test(t.key) ? clothify(t.material) : t.key === 'skin' ? facePaint(t.material) : t.material, key: t.key }));
     const plainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
     const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.75 });
     const helmetMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
@@ -174,6 +184,59 @@ function clothify(m) {
   p.name = m.name;
   _cloth.set(m, p);
   return p;
+}
+
+// The models' eyes are bare spheres, which stare. Flatten them, dull the whites, and colour
+// the top and bottom as eyelids. (Bind-pose metres: both models share one head.)
+const EYE = { x: 0.031, y: 1.658, z: 0.072 }, LID = [0.13, 0.055, 0.032];
+function shapeEye(pos, col, key) {
+  for (let i = 0; i < pos.count; i++) {
+    const dx = Math.abs(pos.getX(i)) - EYE.x, dy = pos.getY(i) - EYE.y;
+    const set = (r, g, b) => { col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b; };
+    if (key === 'eye') {
+      const lid = dy > 0.0027 - dx * dx * 18 || dy < -0.0052 + dx * dx * 16;
+      if (lid) set(...LID); else set(0.36, 0.33, 0.29);
+      // lids sit a hair proud of the eyeball
+      pos.setXYZ(i, pos.getX(i), EYE.y + dy * 0.86, pos.getZ(i) - 0.0022 + (lid ? 0.0009 : 0));
+    } else {
+      const r = Math.hypot(dx, dy);
+      if (r < 0.0026) set(0.004, 0.003, 0.003); else set(0.075, 0.045, 0.024);
+      if (dy > 0.0027) set(...LID.map((v) => v * 0.55)); // lashes' shadow
+      pos.setXYZ(i, pos.getX(i), EYE.y + dy * 0.86, pos.getZ(i) - 0.0022);
+    }
+  }
+}
+
+// Features painted on the bare skin model in bind-pose space: hairline, brows, lips,
+// stubble, colour in the cheeks and nose, shaded eye sockets.
+const _faces = new Map();
+function facePaint(m) {
+  if (_faces.has(m)) return _faces.get(m);
+  const n = new THREE.MeshStandardNodeMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(n, m);
+  n.name = m.name;
+  const P = positionGeometry, ax = abs(P.x), front = smoothstep(0.02, 0.05, P.z), head = smoothstep(1.49, 1.51, P.y);
+  const blob = (x, y, rx, ry) => { const d = vec2(ax.sub(x).div(rx), P.y.sub(y).div(ry)); return exp(d.dot(d).negate()); };
+  const grit = mx_noise_float(P.mul(vec3(900, 260, 900))), soft = mx_noise_float(P.mul(70));
+  let c = texture(m.map).rgb.mul(materialColor).mul(soft.mul(0.12).add(1));
+  const f = front.mul(head);
+  c = c.mul(mix(vec3(1), vec3(1.16, 0.82, 0.78), blob(0.042, 1.622, 0.022, 0.016).add(blob(0, 1.625, 0.014, 0.012)).mul(f).mul(0.7)));
+  c = c.mul(float(1).sub(blob(0.031, 1.663, 0.019, 0.012).mul(f).mul(0.42)));                                    // sockets
+  c = c.mul(mix(vec3(1), vec3(0.62, 0.66, 0.7), smoothstep(1.605, 1.575, P.y).mul(f).mul(grit.mul(0.35).add(0.6)))); // stubble
+  const lipW = smoothstep(0.026, 0.018, ax), lip = lipW.mul(exp(P.y.sub(1.583).div(0.0058).pow(2).negate())).mul(f);
+  c = mix(c, vec3(0.23, 0.075, 0.055), lip.mul(0.75));
+  c = c.mul(float(1).sub(lipW.mul(exp(P.y.sub(ax.mul(0.06)).sub(1.5835).div(0.0013).pow(2).negate())).mul(f).mul(0.8))); // where the lips meet
+  const hair = vec3(0.022, 0.013, 0.008).mul(grit.mul(0.5).add(1));
+  const browY = P.y.sub(1.6765).add(ax.sub(0.034).mul(ax.sub(0.034)).mul(9));
+  const brow = smoothstep(0.012, 0.017, ax).mul(smoothstep(0.052, 0.044, ax)).mul(smoothstep(0.0042, 0.0018, abs(browY))).mul(f);
+  c = mix(c, hair, brow.mul(grit.mul(0.3).add(0.8)));
+  // a real hairline: dips at the temples, ragged edge
+  const line = float(1.712).sub(ax.mul(ax).mul(6.5)).add(grit.mul(0.0035)).add(soft.mul(0.003));
+  const h = max(smoothstep(-0.0015, 0.0025, P.y.sub(line)), smoothstep(0.055, 0.062, ax).mul(smoothstep(1.63, 1.64, P.y)).mul(smoothstep(0.045, 0.035, P.z))).mul(head);
+  n.colorNode = mix(c, hair, h);
+  n.roughnessNode = mix(materialRoughness.mul(0.8).add(soft.mul(0.08)), float(0.7), h);
+  _faces.set(m, n);
+  return n;
 }
 
 export function materialFor(template, part, tintKey) {

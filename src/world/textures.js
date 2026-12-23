@@ -276,19 +276,38 @@ export function generateTextures(aniso = 8) {
     T.dot = tex(c, { repeat: false, srgb: false, aniso: 1 });
   }
   {
-    const p = paint(128, 128, (u, v, x, y, o) => {
-      const dx = u - 0.5, dy = v - 0.5;
-      const r = Math.sqrt(dx * dx + dy * dy) * 2;
-      const n = tfbm(u, v, 4, 4, 4, 141);
-      const a = clamp((1 - r) * 1.4 - (1 - n) * 0.7, 0, 1);
-      o[0] = o[1] = o[2] = 0.75 + n * 0.25;
-      o[3] = a;
+    // a billow: puffy lobes, lit from above, thin and wispy at the rim
+    const Z = 256;
+    const billow = (u, v) => { let s = 0, a = 1, f = 3, w = 0; for (let k = 0; k < 5; k++) { s += a * Math.abs(tfbm(u, v, f, f, 1, 141 + k * 7) * 2 - 1); w += a; a *= 0.55; f *= 2; } return 1 - s / w; };
+    const dens = (u, v) => { const r = Math.hypot(u - 0.5, v - 0.5) * 2; return clamp((1 - r * r) * 1.7 - (1 - billow(u, v)) * 1.9, 0, 1); };
+    const p = paint(Z, Z, (u, v, x, y, o) => {
+      const d = dens(u, v), up = dens(u, v - 0.05), up2 = dens(u, v - 0.12);
+      const lit = clamp(0.92 - up * 0.3 - up2 * 0.22 + (d - up) * 0.55, 0.42, 1);
+      o[0] = o[1] = o[2] = lit;
+      o[3] = clamp(d * 1.15, 0, 1) * clamp((1 - Math.hypot(u - 0.5, v - 0.5) * 2) * 5, 0, 1);
     });
     // put alpha from height
-    const ctx = p.ctx; const img = ctx.getImageData(0, 0, 128, 128);
-    for (let i = 0; i < 128 * 128; i++) img.data[i * 4 + 3] = p.heights[i] * 255;
+    const ctx = p.ctx; const img = ctx.getImageData(0, 0, Z, Z);
+    for (let i = 0; i < Z * Z; i++) img.data[i * 4 + 3] = p.heights[i] * 255;
     ctx.putImageData(img, 0, 0);
     T.smoke = tex(p.canvas, { repeat: false, srgb: false, aniso: 1 });
+  }
+  {
+    // flame: a torn, upward-licking tongue (white-hot core, alpha fades to the tip)
+    const Z = 128;
+    const p = paint(Z, Z, (u, v, x, y, o) => {
+      const h = 1 - v; // 0 at the base
+      const n = tfbm(u, v, 5, 3, 4, 151), n2 = tfbm(u, v, 9, 4, 3, 157);
+      const w = 0.36 * Math.pow(1 - h, 0.6) * clamp(h * 6 + 0.35, 0, 1);
+      const d = Math.abs(u - 0.5 + (n - 0.5) * 0.5 * h) / Math.max(w, 0.001);
+      const a = clamp((1 - d) * 1.6 - (n2 - 0.35) * 1.9 * h, 0, 1);
+      o[0] = 1; o[1] = 0.45 + 0.55 * a * (1 - h * 0.6); o[2] = 0.15 + 0.7 * a * a * (1 - h);
+      o[3] = a * clamp(v * 12, 0, 1) * clamp(h * 9, 0, 1);
+    });
+    const ctx = p.ctx; const img = ctx.getImageData(0, 0, Z, Z);
+    for (let i = 0; i < Z * Z; i++) img.data[i * 4 + 3] = p.heights[i] * 255;
+    ctx.putImageData(img, 0, 0);
+    T.flame = tex(p.canvas, { repeat: false, srgb: false, aniso: 1 });
   }
   {
     const c = makeCanvas(128); const ctx = c.getContext('2d');
