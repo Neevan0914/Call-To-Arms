@@ -175,6 +175,9 @@ export const ChapterFour = {
       const heavy = !first && i === 0;
       const e = this.spawnEnemy(pos, { coat: i % 3 === 0, weapon: heavy ? 'lmg' : 'rifle', accuracy: heavy ? 0.12 : 0.18, damage: heavy ? 8 : 11, allyDamageScale: 0.35, name: 'Kharzan Trooper', yaw: Math.PI / 2 });
       e.engageMax = rand(30, 45);
+      // they fight on their own side of the moat and never walk round its ends; the ground under
+      // it is dead ground, so whoever gets that far falls back to where he can see the trench
+      e.navBounds = { minX: DEF.mineX0, maxX: DEF.moatX0 - 1.5, minZ: DEF.z0, maxZ: DEF.z1 };
       e.goTo([V(DEF.mineX0 + rand(4, 20), 0, z), V(DEF.wireX - 1.5, 0, z + rand(-2, 2))], rand(3.3, 4.2));
       e.mineAt = Math.random() < 0.4 ? rand(DEF.mineX0 + 2, DEF.mineX1 - 2) : null;
       list.push(e);

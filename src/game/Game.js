@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { generateTextures } from '../world/textures.js';
 import { Terrain, HQ } from '../world/terrain.js';
 import { CollisionWorld } from '../world/physics.js';
+import { Navigator } from '../world/nav.js';
 import { Atmosphere } from '../world/sky.js';
 import { Vegetation, Grass, SUN_UNIFORMS } from '../world/vegetation.js';
 import { Fort } from '../world/fort.js';
@@ -128,6 +129,7 @@ export class Game {
     this.terrain = new Terrain(7);
     this.scene.add(this.terrain.buildMesh(this.T, tex.ground));
     this.physics = new CollisionWorld(this.terrain);
+    this.nav = new Navigator(this.physics);
 
     progress(0.4, 'Lighting the morning…'); await nextFrame();
     this.skies = tex.skies || {};
@@ -420,6 +422,7 @@ export class Game {
       this.time += dt;
       this.story.update(dt, realDt);
       if (this.started) this.player.update(dt);
+      this.nav.beginFrame();
       for (const s of this.soldiers) s.update(dt);
       const cp = this.camera.position;
       for (const s of this.soldiers) if (s.h.lodMeshes) s.h.setLod(s.position.distanceTo(cp) > 30 ? 1 : 0);

@@ -8,6 +8,7 @@ export class CollisionWorld {
     this.cellSize = 8;
     this.grid = new Map();
     this.boxes = [];
+    this.version = 0; // goes up whenever an obstacle appears or goes away
     this._hit = { dist: Infinity, point: new THREE.Vector3(), normal: new THREE.Vector3(), type: 'none', obj: null };
   }
 
@@ -23,17 +24,20 @@ export class CollisionWorld {
       if (!a) { a = []; this.grid.set(k, a); }
       a.push(c);
     }
+    this.version++;
     return c;
   }
 
   addBox(min, max, type = 'wood', tag = null) {
     const b = { min: min.clone(), max: max.clone(), type, tag, enabled: true };
     this.boxes.push(b);
+    this.version++;
     return b;
   }
 
   removeBoxesByTag(tag) {
     for (const b of this.boxes) if (b.tag === tag) b.enabled = false;
+    this.version++;
   }
 
   circlesNear(x, z, r, out) {

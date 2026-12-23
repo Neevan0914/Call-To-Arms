@@ -69,7 +69,15 @@ export class Defenses {
         B.add(new THREE.CylinderGeometry(0.75, 0.75, len / segs + 0.3, 8, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI / 2).scale(1, 0.55, 1), dirt, M(bx, H(bx, z) - 0.05, z, 0, side > 0 ? 0 : Math.PI, 0));
       }
     }
-    solid(new THREE.Vector3(DEF.moatX0 - 0.6, -50, DEF.z0 - 4), new THREE.Vector3(DEF.moatX1 + 0.6, H(mx, HQ.z) + 0.9, DEF.z1 + 4), 'dirt');
+    // Solid in strips that follow the slope: one flat-topped box would stand metres above the low
+    // bank and wall off every shot between the field and the trench.
+    const nx = 4, nz = 8, sx = (mw + 1.2) / nx, sz = len / nz;
+    for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+      const x0 = DEF.moatX0 - 0.6 + i * sx, z0 = DEF.z0 - 4 + k * sz;
+      let top = -Infinity;
+      for (const x of [x0, x0 + sx]) for (const z of [z0, z0 + sz / 2, z0 + sz]) top = Math.max(top, H(x, z));
+      solid(new THREE.Vector3(x0, -50, z0), new THREE.Vector3(x0 + sx, top + 0.6, z0 + sz), 'dirt');
+    }
 
     // ---- stakes leaning toward the enemy ----
     const stake = new THREE.ConeGeometry(0.09, 1.9, 6); stake.translate(0, 0.95, 0);
