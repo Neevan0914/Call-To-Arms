@@ -6,9 +6,12 @@ import { ChapterTwo } from './chapter2.js';
 import { ChapterThree } from './chapter3.js';
 import { ChapterFour } from './chapter4.js';
 import { ChapterFive } from './chapter5.js';
+import { END_SCREENS, writeSave, restoreStats } from './save.js';
 
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', officer: '#e2c06e', enemy: '#e08a7a', qm: '#b7c9e0' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const CHAPTER_ONE = ['intro', 'ambush', 'path', 'fort', 'welcome', 'defend'];
 
 export class Story {
   constructor(game) {
@@ -27,6 +30,33 @@ export class Story {
     this.scouts = [];
     this.allies = [];
     this.attackers = [];
+    this.saving = true; // off for the ?skip= shortcuts, so testing never touches a real save
+  }
+
+  // ---------------- saves ----------------
+  // The story has reached `beat`: remember it (see save.js for the list).
+  save(beat, data = {}) {
+    if (!this.saving) return;
+    this.g.hud.saved(writeSave(beat, data, this.g.player));
+  }
+
+  // A chapter is over: remember which way, and show its end screen.
+  finish(screen) {
+    this.save('end', { screen });
+    this.showEnd(END_SCREENS[screen]);
+  }
+
+  // Pick the story up from a save. Beats of a chapter flow on into everything after them.
+  async resume(s) {
+    const { beat, data = {} } = s;
+    restoreStats(this.g.player, s.stats);
+    if (beat === 'end') { this.g.post.u.uFade.value = 1; this.clearChapterOne(); this.showEnd(END_SCREENS[data.screen]); return; }
+    if (CHAPTER_ONE.includes(beat)) { await this.chapterOne(beat); return; }
+    if (beat === 'keep' || beat === 'keepwalk') { await this.chapterTwo(beat); return; }
+    if (beat === 'road') { await this.chapterThree(); return; }
+    if (['camp', 'checkpoint', 'narrows', 'hq'].includes(beat)) { await this.resumeRoad(beat, data.choice, s.player); return; }
+    if (['hollin', 'victory', 'roadback', 'duel', 'duel2', 'walkhome'].includes(beat)) { await this.chapterFour(beat, s.player); return; }
+    await this.chapterFive(data.path, beat, s);
   }
 
   // ---------------- time helpers ----------------
@@ -320,22 +350,27 @@ export class Story {
     if (from === 'keep') { await this.chapterTwo(); return; }
     if (from === 'road') { await this.chapterThree(); return; }
     if (from === 'hollin') { await this.chapterFour(); return; }
-    if (from === 'duel') { await this.chapterFourFromRoad(); return; }
+    if (from === 'duel') { await this.chapterFour('roadback'); return; }
     if (from === 'ghost') { const pp = new URLSearchParams(location.search).get('path'); await this.chapterFive(['warn', 'sealed', 'keep'].includes(pp) ? pp : 'warn'); return; }
-    const order = ['intro', 'ambush', 'path', 'fort', 'welcome', 'defend'];
-    let i = Math.max(0, order.indexOf(from));
-    if (i > 0) this.jumpTo(order[i]);
-    if (i <= 0) await this.intro();
-    if (i <= 1) await this.ambush();
-    if (i <= 2) await this.path();
-    if (i <= 3) await this.fortArrival();
-    if (i <= 4) await this.welcome();
+    await this.chapterOne(from);
+  }
+
+  // ===== Chapter I =====
+  async chapterOne(from = 'intro') {
+    const i = Math.max(0, CHAPTER_ONE.indexOf(from));
+    if (i > 0) this.jumpTo(CHAPTER_ONE[i]);
+    if (i <= 0) { this.save('intro'); await this.intro(); }
+    if (i <= 1) { this.save('ambush'); await this.ambush(); }
+    if (i <= 2) { this.save('path'); await this.path(); }
+    if (i <= 3) { this.save('fort'); await this.fortArrival(); }
+    if (i <= 4) { this.save('welcome'); await this.welcome(); }
+    this.save('defend');
     await this.defend();
     await this.ending();
     await this.chapterTwo();
   }
 
-  // Debug / dev: set the world state as it would be at the start of a phase.
+  // Resuming a save, and dev shortcuts: set the world state as it would be at the start of a phase.
   jumpTo(phase) {
     const g = this.g, p = g.player, f = g.fort;
     p.h.a.getup = -1;

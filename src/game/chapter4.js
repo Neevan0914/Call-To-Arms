@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { restoreLoadout } from './save.js';
 import { HQ } from '../world/terrain.js';
 import { DEF } from '../world/defenses.js';
 import { skyDir } from '../world/nightsky.js';
@@ -18,6 +19,7 @@ import { buildAxe } from '../chars/weapons.js';
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', enemy: '#e08a7a', general: '#d6bf7c', colonel: '#cfd6a0', varek: '#e0775f' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const DUEL_S = 292; // where Varek waits on the road
+const DUEL_HP = 2400;
 
 function buildDagger() {
   const g = new THREE.Group();
@@ -76,32 +78,54 @@ export const ChapterFour = {
   },
 
   // ===== Chapter IV =====
-  async chapterFour() {
-    const g = this.g, p = g.player, A = g.audio, u = g.post.u;
+  // `from`: a beat to resume at (see save.js); `player`: the loadout saved with it
+  async chapterFour(from = 'hollin', player = null) {
+    const u = this.g.post.u;
+    const i = ['hollin', 'victory', 'roadback', 'duel', 'duel2', 'walkhome'].indexOf(from);
     this.phase = 'hollin';
     u.uFade.value = 1;
     this.setupHollin();
-    await this.battleIntro();
-    await this.battle();
-    await this.victory();
-    await this.roadBack();
-    await this.duel();
+    if (i > 0) restoreLoadout(this.g.player, player, { minRifle: 20 });
+    if (i >= 2) this.g.player.setMelee('axe');
+    if (i === 1) this.tween(u.uFade, 'value', 0, 2);
+    if (i <= 0) { this.save('hollin'); await this.battleIntro(); await this.battle(); }
+    if (i <= 1) { this.save('victory'); await this.victory(); }
+    if (i <= 2) { this.save('roadback'); await this.roadBack(); } else this.resumeRoadBack(from);
+    if (i <= 4) await this.duel(from === 'duel2' ? 2 : 1);
+    this.save('walkhome');
     await this.walkHome();
     await this.homecoming();
-    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.', next: 'warn' });
+    this.finish('axe');
   },
 
-  // dev/test entry: straight to the road back, axe in hand
-  async chapterFourFromRoad() {
-    this.phase = 'hollin';
-    this.g.post.u.uFade.value = 1;
-    this.setupHollin();
-    this.g.player.setMelee('axe');
-    await this.roadBack();
-    await this.duel();
-    await this.walkHome();
-    await this.homecoming();
-    this.showEnd({ chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.', next: 'warn' });
+  // resume on the road west: facing Varek, or walking on after him
+  resumeRoadBack(from) {
+    const g = this.g, p = g.player, u = g.post.u;
+    for (const s of [...g.soldiers]) g.removeSoldier(s);
+    this.allies = [];
+    const vs = this.roadPoint(DUEL_S), ps = this.roadPoint(from === 'walkhome' ? DUEL_S : DUEL_S + 7);
+    const ahead = this.roadPoint(DUEL_S - 30);
+    p.revive(ps, Math.atan2(ahead.x - ps.x, ahead.z - ps.z));
+    p.weapons.lmg.has = false;
+    p.equip('sword', true);
+    if (from !== 'walkhome') this.spawnVarek(ps);
+    if (from === 'duel2') { // the first round is won: steel only, and he is about to yield
+      this.duelState = { max: DUEL_HP, hp: DUEL_HP * 0.3 };
+      this.stash4 = { rifle: true };
+      p.weapons.rifle.has = false;
+      p.equip('sword', true);
+    }
+    // the walk home fades in by itself, once the sun has gone down
+    if (from !== 'walkhome' || !(g.skies && g.skies.sunset)) this.tween(u.uFade, 'value', 0, 2);
+    this.endCutscene({ yaw: Math.atan2(-(ahead.x - ps.x), -(ahead.z - ps.z)) });
+  },
+
+  // Varek waits on the road, watching `from`
+  spawnVarek(from) {
+    const Vk = this.varek = this.spawnEnemy(this.roadPoint(DUEL_S), { coat: true, role: 'idle', weapon: 'sword', name: 'Varek of Kharsk', holdFire: true, hp: 999 });
+    Vk.invulnerable = true;
+    Vk.lookAt = this.headOf(this.g.player);
+    Vk.faceYaw = Math.atan2(from.x - Vk.position.x, from.z - Vk.position.z);
   },
 
   // ---------- the works, and the enemy on the road ----------
@@ -151,6 +175,9 @@ export const ChapterFour = {
       const heavy = !first && i === 0;
       const e = this.spawnEnemy(pos, { coat: i % 3 === 0, weapon: heavy ? 'lmg' : 'rifle', accuracy: heavy ? 0.12 : 0.18, damage: heavy ? 8 : 11, allyDamageScale: 0.35, name: 'Kharzan Trooper', yaw: Math.PI / 2 });
       e.engageMax = rand(30, 45);
+      // they fight on their own side of the moat and never walk round its ends; the ground under
+      // it is dead ground, so whoever gets that far falls back to where he can see the trench
+      e.navBounds = { minX: DEF.mineX0, maxX: DEF.moatX0 - 1.5, minZ: DEF.z0, maxZ: DEF.z1 };
       e.goTo([V(DEF.mineX0 + rand(4, 20), 0, z), V(DEF.wireX - 1.5, 0, z + rand(-2, 2))], rand(3.3, 4.2));
       e.mineAt = Math.random() < 0.4 ? rand(DEF.mineX0 + 2, DEF.mineX1 - 2) : null;
       list.push(e);
@@ -306,21 +333,21 @@ export const ChapterFour = {
       const s = this.roadS();
       g.hud.setMarker(this.roadPoint(Math.max(2, s - 30)).add(V(0, 1.2, 0)));
     };
-    // Varek waits on the road
-    this.varek = this.spawnEnemy(this.roadPoint(DUEL_S), { coat: true, role: 'idle', weapon: 'sword', name: 'Varek of Kharsk', holdFire: true, hp: 999 });
-    this.varek.invulnerable = true;
-    this.varek.lookAt = this.headOf(p);
-    this.varek.faceYaw = Math.atan2(start.x - this.varek.position.x, start.z - this.varek.position.z);
+    this.spawnVarek(start);
     await this.until(() => this.roadS() < DUEL_S + 26 && p.alive);
     this.phaseUpdate = null;
     g.hud.setMarker(null);
   },
 
   // ---------- the duel ----------
-  async duel() {
+  async duel(round = 1) {
     this.phase = 'duel';
     // each round restarts from the cutscene before it, everyone at full health
-    for (;;) { await this.duelChallenge(); if (await this.duelFight(1)) break; await this.duelRetry(1); }
+    if (round === 1) {
+      this.save('duel');
+      for (;;) { await this.duelChallenge(); if (await this.duelFight(1)) break; await this.duelRetry(1); }
+    }
+    this.save('duel2');
     for (;;) { await this.betrayal(); if (await this.duelFight(2)) break; await this.duelRetry(2); }
     await this.execution();
   },
@@ -399,7 +426,7 @@ export const ChapterFour = {
   // the duelist: approach, wind up, strike, recover, guard; parries some frontal blows
   async duelFight(phaseNo) {
     const g = this.g, p = g.player, A = g.audio, Vk = this.varek;
-    const D = this.duelState = this.duelState || { max: 2400, hp: 2400 };
+    const D = this.duelState = this.duelState || { max: DUEL_HP, hp: DUEL_HP };
     D.phase = phaseNo; D.active = true; D.state = 'approach'; D.t = 0; D.done = false;
     const floor = phaseNo === 1 ? D.max * 0.3 : 1;
     if (phaseNo === 2) { D.hp = Math.max(D.hp, D.max * 0.6); p.sword.dmgScale = 1.45 * 1.25; } // he gets his second wind; you stop holding back

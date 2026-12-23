@@ -115,6 +115,11 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0.05em 0.4em; margin: 0 
 @keyframes titlecard { 0% { opacity: 0; letter-spacing: 0.1em; } 18% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 8; transition: opacity 0.05s; }
 
+#saveMark { position: fixed; right: 26px; top: 26px; z-index: 9; pointer-events: none; opacity: 0; max-width: 300px; text-align: right; font: 600 11px 'Inter'; letter-spacing: 0.14em; color: var(--accent); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
+#saveMark.show { animation: saveMark 3s ease forwards; }
+#saveMark.failed { color: #e08a7a; letter-spacing: 0.04em; animation-duration: 9s; }
+@keyframes saveMark { 0%, 100% { opacity: 0; } 12%, 75% { opacity: 0.9; } }
+
 /* ---------- Menus ---------- */
 #loading, #menu, #pause, #endScreen, #deathScreen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; }
 #loading { background: radial-gradient(ellipse at center, #1b1f19, #050605); }
@@ -131,6 +136,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0.05em 0.4em; margin: 0 
 .btn { pointer-events: auto; min-width: 220px; padding: 12px 22px; font: 600 14px 'Inter'; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text); background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(240, 232, 210, 0.25); border-radius: 4px; cursor: pointer; transition: all 0.2s; }
 .btn:hover { background: rgba(216, 183, 101, 0.18); border-color: var(--accent); }
 .btn.primary { background: rgba(216, 183, 101, 0.22); border-color: rgba(216, 183, 101, 0.6); }
+.save-info { margin: -4px 0 6px; font: 500 12px 'Inter'; letter-spacing: 0.04em; color: rgba(240,232,210,0.85); text-shadow: 0 1px 6px rgba(0,0,0,0.9); }
 .menu-help { margin-top: 26px; font: 400 12px 'Inter'; color: rgba(240,232,210,0.8); line-height: 2.1; text-shadow: 0 1px 6px rgba(0,0,0,0.9); }
 #pause { background: rgba(0, 0, 0, 0.45); }
 .settings { display: flex; flex-direction: column; gap: 12px; margin: 10px 0; width: 340px; }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Humanoid, UNIFORMS } from './humanoid.js';
+import { Tactics } from './tactics.js';
 import { buildRifle, buildLMG, buildSword } from './weapons.js';
 import { clamp, damp, dampAngle, rand, angleDiff } from '../core/utils.js';
 
@@ -45,6 +46,8 @@ export class Soldier {
     this.stunT = 0;
     this.crouchT = rand(1, 3);
     this.coverSpot = null;
+    this.navBounds = opts.navBounds || null; // ground this soldier's own movement stays inside
+    this.nav = { path: null, dest: new THREE.Vector3(), t: 0, direct: true, checkT: 0 };
     this.lookAt = null;
     this.alerted = false;
     this.deadT = 0;
@@ -54,6 +57,7 @@ export class Soldier {
     this.lastPos = this.position.clone();
     this.speedNow = 0;
     this._v = new THREE.Vector3(); this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
+    this.tactics = new Tactics(this);
     this.setWeapon(this.weaponType);
   }
 
@@ -99,6 +103,7 @@ export class Soldier {
     if (from && from.alive && from.faction !== this.faction) this.target = from;
     if (melee) { this.stunT = 0.55; this.attackT = -1; this.h.a.thrust = -1; }
     if (this.invulnerable) return false;
+    this.tactics.onHurt();
     this.hp -= amount;
     if (Math.random() < 0.5) g.audio.grunt(this.position.clone().setY(this.position.y + 1.5), rand(0.85, 1.15));
     if (this.hp <= 0) { this.die(from, dir); return true; }
@@ -189,27 +194,16 @@ export class Soldier {
     switch (this.role) {
       case 'assault': {
         if (!t) break;
-        if (moveTo) {
+        if (moveTo) { // scripted route first
           wantSpeed = this.moveSpeed;
+          moveTo = this.navTo(moveTo, dt);
+          if (!this.nav.direct && this.nav.path && !this.nav.path.length) this.route.shift(); // the point itself is inside something: near enough
           if (this.hasLOS && td < 45) { aimWant = 0.3; }
-        } else if (!this.hasLOS || td > this.engageMax) {
-          moveTo = this._approachPoint(t);
-          wantSpeed = td > 30 ? 4.2 : 3.2;
-        } else if (td < this.engageMin && Math.random() < 0.01) {
-          // hold
         } else {
-          faceTarget = true;
-          aimWant = 1;
-          this.strafeT -= dt;
-          if (this.strafeT <= 0) {
-            this.strafeT = rand(3, 6.5);
-            const side = Math.random() < 0.5 ? -1 : 1;
-            const toT = this._v.subVectors(t.position, this.position).setY(0).normalize();
-            this.strafePt = this.position.clone().add(new THREE.Vector3(-toT.z * side, 0, toT.x * side).multiplyScalar(rand(2, 4.5)));
-          }
-          if (this.strafePt && this._distXZ(this.strafePt) > 0.5) { moveTo = this.strafePt; wantSpeed = 1.6; }
+          const o = this.tactics.update(dt, t, td);
+          moveTo = o.moveTo; wantSpeed = o.speed; faceTarget = o.face; aimWant = o.aim; crouchWant = o.crouch;
+          if (o.fire && this.hasLOS && td < 90) this._tryFire(dt, t, td);
         }
-        if (t && this.hasLOS && td < 90) { faceTarget = !moveTo || wantSpeed < 2 || td < 25; this._tryFire(dt, t, td); }
         break;
       }
       case 'melee': {
@@ -231,7 +225,7 @@ export class Soldier {
           if (this.attackT > 0.75) { this.attackT = -1; this.attackCd = rand(0.7, 1.3); this.h.a.swing = -1; }
         } else {
           this.attackCd -= dt;
-          if (td > 1.7) { moveTo = t.position; wantSpeed = td > 6 ? 5.0 : 3.0; aimWant = 0; }
+          if (td > 1.7) { moveTo = this.navTo(t.position, dt); wantSpeed = td > 6 ? 5.0 : 3.0; aimWant = 0; faceTarget = moveTo === t.position; }
           else if (this.attackCd <= 0) {
             this.attackT = 0; this.attackHit = false;
             if (this.weaponType === 'sword') { this.h.a.swing = 0; this.h.a.swingVariant = Math.random() < 0.5 ? 1 : 0; } else this.h.a.thrust = 0;
@@ -242,7 +236,7 @@ export class Soldier {
       }
       case 'defender': {
         if (this.coverSpot && !moveTo) {
-          if (this._distXZ(this.coverSpot.pos) > 0.6) { moveTo = this.coverSpot.pos; wantSpeed = 4.0; }
+          if (this._distXZ(this.coverSpot.pos) > 0.6) { moveTo = this.navTo(this.coverSpot.pos, dt); wantSpeed = 4.0; }
         }
         if (!moveTo) {
           this.crouchT -= dt;
@@ -339,14 +333,25 @@ export class Soldier {
 
   _distXZ(p) { return Math.hypot(p.x - this.position.x, p.z - this.position.z); }
 
-  _approachPoint(t) {
-    // approach with a personal flank offset so groups spread out
-    if (!this._flank) this._flank = rand(-1, 1);
-    const toT = this._v.subVectors(t.position, this.position).setY(0);
-    const d = toT.length();
-    toT.normalize();
-    const side = new THREE.Vector3(-toT.z, 0, toT.x).multiplyScalar(this._flank * Math.min(8, d * 0.3));
-    return this._a.copy(t.position).add(side);
+  // The next point to walk to on the way to dest: dest itself when the way is clear,
+  // otherwise the next corner of a route round what's in between.
+  navTo(dest, dt) {
+    const n = this.nav, nav = this.game.nav;
+    if (this.position.distanceTo(this.game.player.position) > 160) return dest; // too far off to collide
+    n.checkT -= dt; n.t -= dt;
+    const moved = Math.hypot(n.dest.x - dest.x, n.dest.z - dest.z);
+    if (n.checkT <= 0 || moved > 3) {
+      n.checkT = rand(0.25, 0.4);
+      n.direct = nav.lineWalkable(this.position, dest);
+      if (n.direct) n.path = null;
+    }
+    if (n.direct) { n.dest.copy(dest); return dest; }
+    if (!n.path || n.t <= 0 || moved > 2.5) {
+      const p = nav.findPath(this.position, dest, { bounds: this.navBounds });
+      if (p !== undefined) { n.path = p ? p.points : []; n.t = rand(1.6, 2.4); n.dest.copy(dest); }
+    }
+    while (n.path && n.path.length && this._distXZ(n.path[0]) < 0.5) n.path.shift();
+    return n.path && n.path.length ? n.path[0] : dest;
   }
 
   _tryFire(dt, t, td) {
