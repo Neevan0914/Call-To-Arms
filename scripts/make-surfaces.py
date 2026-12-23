@@ -155,9 +155,9 @@ def masonry():
     lichen = ss(.63, .74, noise(36, 16)) * stone
     col = lerp(col, tint([(120, 124, 88), (168, 168, 140)], grit), lichen[..., None] * .45)
     mortar = tint([(78, 72, 62), (124, 115, 100)], noise(35, 40))
-    col = lerp(mortar * .8, col, stone[..., None])
+    col = lerp(mortar, col, stone[..., None])
     streak = ss(.55, .8, noise(38, 14, 2)) ; col *= (1 - .22 * streak)[..., None]
-    h = lerp(.18 + (grit - .5) * .16, .55 + dome * .28 + (n2 - .5) * .30 + (grit - .5) * .10 + (R[idn, 3] - .5) * .16 + slope, stone)
+    h = lerp(.32 + (grit - .5) * .16, .55 + dome * .28 + (n2 - .5) * .30 + (grit - .5) * .10 + (R[idn, 3] - .5) * .16 + slope, stone)
     save('masonry', col, np.clip(h, 0, 1), .86 + (grit - .5) * .2, 15)
 
 def shingles():

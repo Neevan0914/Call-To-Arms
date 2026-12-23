@@ -310,7 +310,7 @@ export class Effects {
     {
       const x = c.getContext('2d');
       const g = x.createRadialGradient(h, h, 2, h, h, h * 0.8);
-      g.addColorStop(0, 'rgba(10,8,6,0.95)'); g.addColorStop(0.4, 'rgba(20,16,12,0.8)'); g.addColorStop(0.75, 'rgba(38,30,22,0.35)'); g.addColorStop(1, 'rgba(38,30,22,0)');
+      g.addColorStop(0, 'rgba(10,8,6,0.95)'); g.addColorStop(0.5, 'rgba(16,12,9,0.92)'); g.addColorStop(0.8, 'rgba(32,25,18,0.5)'); g.addColorStop(1, 'rgba(38,30,22,0)');
       x.fillStyle = g; x.fillRect(0, 0, Z, Z);
       for (let i = 0; i < 90; i++) { // thrown soil
         const a = Math.random() * 6.28, r0 = h * rand(0.2, 0.5), r1 = h * rand(0.55, 0.98);

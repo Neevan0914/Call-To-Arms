@@ -25,13 +25,13 @@ export function surface(set, { tone = 0xffffff, repeat = [1, 1], relief = 1, mos
   const P = positionWorld;
   const n1 = mx_noise_float(P.mul(vec3(0.45, 0.28, 0.45))), n2 = mx_noise_float(P.mul(vec3(1.9, 0.7, 1.9)));
   const dirt = smoothstep(-0.55, 0.75, n1.add(n2.mul(0.5)));
-  let col = ca.rgb.mul(materialColor).mul(mix(float(1 - grime), float(1 + grime * 0.45), dirt)).mul(mix(float(1), ca.a, 0.55));
+  let col = ca.rgb.mul(materialColor).mul(mix(float(1 - grime), float(1 + grime * 0.45), dirt)).mul(mix(float(1), ca.a, 0.3));
   if (moss) {
     const up = smoothstep(0.35, 0.95, normalWorldGeometry.y).mul(smoothstep(-0.25, 0.45, n2.add(nr.a.sub(0.5))));
     col = mix(col, vec3(0.055, 0.075, 0.022).mul(ca.g.add(0.6)), up.mul(moss));
   }
   m.colorNode = col;
-  m.aoNode = ca.a;
+  m.aoNode = mix(float(1), ca.a, 0.75);
   m.roughnessNode = clamp(nr.b, 0.35, 1.0);
   m.normalNode = normalMap(unpackN(nr, relief).mul(0.5).add(0.5));
   return m;
