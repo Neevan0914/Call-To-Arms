@@ -165,6 +165,17 @@ the pause menu (**Esc**) if the frame rate drops.
 | Skip cutscene | Hold `Space` |
 | Pause / settings | `Esc` |
 
+## Saves
+
+The game saves by itself at the start of each part of the story ("Progress saved" shows in the
+corner). **Continue** on the title menu picks up from there with your choices, weapons, ammo and
+stats. There is one save, and **New game** replaces it. **Restart chapter** in the pause menu goes
+back to the start of the chapter you're in.
+
+The save stays on your computer, in the browser's local storage (`cta-save`). It belongs to that
+browser and that address, so another browser, or the game hosted somewhere else, starts fresh, and
+clearing the browser's site data erases it. The `?skip=` shortcuts never read or change it.
+
 ## Graphics & presentation
 
 - Physical sky with image-based lighting, a golden-morning sun with soft shadows that
@@ -269,4 +280,5 @@ src/
   game/    Game loop, camera rig, HUD, story/cutscene director
 ```
 
-New chapters go in `src/game/story.js`: add a phase method and append it to `run()`.
+New chapters go in their own `src/game/chapterN.js`. List the chapter's save points in
+`src/game/save.js`, call `this.save('beat')` at each one, and handle them in `Story.resume()`.

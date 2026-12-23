@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SITES } from '../world/roadside.js';
 import { skyDir } from '../world/nightsky.js';
 import { FOLDER } from './chapter2.js';
+import { restoreLoadout } from './save.js';
 import { rand, clamp, easeInOut } from '../core/utils.js';
 
 // ============================================================================
@@ -127,6 +128,7 @@ export const ChapterThree = {
     const g = this.g, p = g.player, A = g.audio, u = g.post.u;
     this.phase = 'road';
     this.setupRoad();
+    this.save('road');
     u.uFade.value = 1;
     const Gn = this.general, aide = this.aide;
 
@@ -208,41 +210,75 @@ export const ChapterThree = {
     await this.chapterThreeFromCamp();
   },
 
-  async chapterThreeFromCamp() {
+  // `from`: which stretch of the road to start at ('camp' | 'checkpoint' | 'narrows' | 'hq')
+  async chapterThreeFromCamp(from = 'camp', choice = null) {
+    const i = ['camp', 'checkpoint', 'narrows', 'hq'].indexOf(from);
     // ---------- 3. The camp ----------
-    const choice = await this.restAtCamp();
-    if (choice === 'keep') { await this.endingKeep(); return; }
+    if (i <= 0) {
+      this.save('camp');
+      choice = await this.restAtCamp();
+      if (choice === 'keep') { await this.endingKeep(); return; }
+    }
     // ---------- 4. The checkpoint, 5. the narrows ----------
-    await this.encounterCheckpoint();
-    await this.encounterNarrows();
+    if (i <= 1) { this.save('checkpoint', { choice }); await this.encounterCheckpoint(); }
+    if (i <= 2) { this.save('narrows', { choice }); await this.encounterNarrows(); }
     // ---------- 6. Hollin Ridge ----------
+    this.save('hq', { choice });
     await this.arriveHQ(choice);
   },
 
-  // "Make a different choice": back to the night road, just short of the campfire
-  async retryCamp() {
-    const g = this.g, p = g.player, u = g.post.u;
-    document.getElementById('endScreen').classList.add('hidden');
-    g.ended = false;
-    g.hud.show(true);
-    this.readPlans = false; this.choice3 = null; this._keepDark = true;
+  // put the player back on the night road at distance `s`, the keep long behind them
+  _backOnRoad(s) {
+    const g = this.g, p = g.player;
+    this._keepDark = true;
+    this.markerTarget = null;
     this.setupRoad();
     for (const a of [this.general, this.aide, ...(this.camp3 || [])]) if (a) g.removeSoldier(a);
     g.effects.emitters.length = 0;
     g.kfort.glow(false);
     g.audio.fireLoop(0);
-    const start = this.roadPoint(SITES.camp - 40);
-    p.revive(start, 0);
+    const start = this.roadPoint(s), ahead = this.roadPoint(s + 30);
+    p.revive(start, Math.atan2(ahead.x - start.x, ahead.z - start.z));
     p.give('rifle', 5, 20);
     p.weapons.sword.has = true;
     p.equip('rifle', true);
-    const ahead = this.roadPoint(SITES.camp);
+    return Math.atan2(-(ahead.x - start.x), -(ahead.z - start.z));
+  },
+
+  // "Make a different choice": back to the night road, just short of the campfire
+  async retryCamp() {
+    const g = this.g, u = g.post.u;
+    document.getElementById('endScreen').classList.add('hidden');
+    g.ended = false;
+    g.hud.show(true);
+    this.readPlans = false; this.choice3 = null;
+    const yaw = this._backOnRoad(SITES.camp - 40);
     u.uFade.value = 0;
-    this.endCutscene({ yaw: Math.atan2(-(ahead.x - start.x), -(ahead.z - start.z)) });
+    this.endCutscene({ yaw });
     if (!g.input.locked) g.input.lock();
     g.hud.setObjective('Take the plans to Hollin Ridge');
     this.roadUpdate();
     await this.chapterThreeFromCamp();
+  },
+
+  // resume a save made along the road, just past the last thing that was finished
+  async resumeRoad(from, choice, player) {
+    const g = this.g, u = g.post.u;
+    this.phase = 'road';
+    u.uFade.value = 1;
+    const at = { camp: SITES.wagon + 14, checkpoint: SITES.camp + 4, narrows: SITES.checkpoint + 12, hq: SITES.narrows + 18 }[from];
+    const yaw = this._backOnRoad(at);
+    restoreLoadout(g.player, player, { minRifle: 15 });
+    if (g.player.current === 'none') g.player.equip('rifle', true);
+    this.choice3 = choice || null;
+    if (from === 'checkpoint') this._lightCamp();
+    if (from === 'narrows') { this._lightCheckpoint(); if (this.cpLamp) this.cpLamp.intensity = 5; }
+    g.audio.setMood('calm');
+    this.tween(u.uFade, 'value', 0, 2);
+    this.endCutscene({ yaw });
+    g.hud.setObjective(choice === 'warn' ? 'Warn Command at Hollin Ridge' : 'Take the plans to Hollin Ridge');
+    this.roadUpdate();
+    await this.chapterThreeFromCamp(from, choice);
   },
 
   // generic fight: spawn(), then wait for every enemy to fall; death restarts it
@@ -308,14 +344,9 @@ export const ChapterThree = {
     return false;
   },
 
-  // ---------- the abandoned camp ----------
-  async restAtCamp() {
-    const g = this.g, p = g.player, R = g.roadside, K = g.kfort, A = g.audio;
-    const fire = R.campFire;
-    g.hud.setObjective('Rest at the abandoned camp');
-    this.markerTarget = () => fire.clone().add(V(0, 1.4, 0));
-    // the embers are still alive: light them, and bring the keep's light along
-    await this.until(() => this.roadS() > SITES.camp - 90);
+  // the embers are still alive: light them, and bring the keep's light along
+  _lightCamp() {
+    const g = this.g, K = g.kfort, fire = g.roadside.campFire;
     g.effects.addFire(fire, 0.8);
     if (K.fireLight) {
       this.campLight = K.fireLight;
@@ -324,6 +355,28 @@ export const ChapterThree = {
       this.campLight.color.set(0xff8a3a); this.campLight.distance = 20; this.campLight.decay = 1.5;
       this.campLight.position.copy(fire).add(V(0, 0.8, 0));
     }
+  },
+
+  _lightCheckpoint() {
+    const g = this.g, K = g.kfort, R = g.roadside;
+    // the cell lamp becomes the checkpoint lantern
+    if (K.lampLight) {
+      this.cpLamp = K.lampLight;
+      this.cpLamp.removeFromParent(); g.scene.add(this.cpLamp);
+      this.cpLamp.color.set(0xffb060); this.cpLamp.distance = 14; this.cpLamp.decay = 1.6; this.cpLamp.intensity = 7;
+      this.cpLamp.position.copy(R.lanternPos);
+      K.lampOn = false;
+    }
+  },
+
+  // ---------- the abandoned camp ----------
+  async restAtCamp() {
+    const g = this.g, p = g.player, R = g.roadside, A = g.audio;
+    const fire = R.campFire;
+    g.hud.setObjective('Rest at the abandoned camp');
+    this.markerTarget = () => fire.clone().add(V(0, 1.4, 0));
+    await this.until(() => this.roadS() > SITES.camp - 90);
+    this._lightCamp();
     let rest = false;
     this.addInteract(fire.clone(), 'Rest by the fire', () => { rest = true; }, 3.2);
     await this.until(() => rest && p.alive);
@@ -390,16 +443,9 @@ export const ChapterThree = {
 
   // ---------- Kharzan checkpoint ----------
   async encounterCheckpoint() {
-    const g = this.g, p = g.player, R = g.roadside, A = g.audio, K = g.kfort;
+    const g = this.g, p = g.player, R = g.roadside, A = g.audio;
     await this.until(() => this.roadS() > SITES.checkpoint - 80 && p.alive);
-    // the cell lamp becomes the checkpoint lantern
-    if (K.lampLight) {
-      this.cpLamp = K.lampLight;
-      this.cpLamp.removeFromParent(); g.scene.add(this.cpLamp);
-      this.cpLamp.color.set(0xffb060); this.cpLamp.distance = 14; this.cpLamp.decay = 1.6; this.cpLamp.intensity = 7;
-      this.cpLamp.position.copy(R.lanternPos);
-      K.lampOn = false;
-    }
+    this._lightCheckpoint();
     const F = R.checkpoint;
     const at = (fwd, side) => this.ground(F.p.x + F.f.x * fwd + F.r.x * side, F.p.z + F.f.z * fwd + F.r.z * side);
     const face = F.p.clone().addScaledVector(F.f, -30);
@@ -562,7 +608,7 @@ export const ChapterThree = {
       this.tween(A, 'muffle', 0.6, 2.5);
       await this.wait(2.8);
     }, { canSkip: true });
-    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'THE SEAL HELD', sub: 'You delivered the plans. Nobody read them in time.', retry: true, next: 'sealed' });
+    this.finish('sealed');
   },
 
   // ---------- ending B: warn Command ----------
@@ -675,7 +721,7 @@ export const ChapterThree = {
       this.tween(u.uFade, 'value', 1, 3);
       await this.wait(3.2);
     }, { canSkip: true });
-    this.showEnd({ chapter: 'Chapter III — The Long Road', title: 'HOLLIN RIDGE BURNS', sub: 'You kept the secret. Now the secret keeps you.', retry: true, next: 'keep' });
+    this.finish('keep');
   },
 
   hqShell(pos) {
