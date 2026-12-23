@@ -184,6 +184,9 @@ the pause menu (**Esc**) if the frame rate drops.
 - Post-processing: 4× MSAA, bloom, ACES tone mapping, split-tone grade, vignette,
   subtle chromatic aberration and film grain. Cutscenes add eyelid, blur and
   desaturation effects (waking up, the final shell blast).
+- Enemy riflemen find their way round obstacles (`src/world/nav.js`), send a few men round
+  your flank while the rest keep you busy, and fight from behind trees, rocks and sandbags
+  (`src/chars/tactics.js`).
 - Procedurally animated soldiers: gait cycle, two-bone arm IK onto weapon grips,
   aiming, recoil, reloads, sabre swings, bayonet thrusts, get-up and death falls.
 - The HUD is semi-transparent: objective, compass with a waypoint, health, ammo,
