@@ -54,6 +54,7 @@
   <div id="qte" class="hidden"><div class="key"></div><div class="label"></div><div class="ring"></div></div>
   <div id="document" class="hidden"><div class="paper"></div><div class="hint"><kbd>E</kbd> Close</div></div>
   <div id="choices" class="hidden"><div class="q"></div><div class="opts"></div><div class="timer"><div class="fill"></div></div></div>
+  <div id="saveMark" role="status"></div>
   <div id="fade"></div>
 
   <!-- ===== Loading ===== -->
@@ -71,6 +72,8 @@
     <div class="menu-inner">
       <div class="game-title big">CALL TO ARMS</div>
       <div class="chapter">Chapters I &ndash; V</div>
+      <button id="btnLoad" class="btn primary hidden">Continue</button>
+      <div id="saveInfo" class="save-info hidden"></div>
       <button id="btnStart" class="btn primary">Begin</button>
       <button id="btnSettings" class="btn">Settings</button>
       <div class="menu-help">
@@ -97,7 +100,8 @@
           <select id="setDiff"><option value="easy">Recruit</option><option value="normal" selected>Soldier</option><option value="hard">Veteran</option></select>
         </label>
       </div>
-      <button id="btnRestart" class="btn">Restart chapter</button>
+      <button id="btnRestart" class="btn hidden">Restart chapter</button>
+      <div id="pauseSave" class="save-info hidden">Progress saves automatically on this computer.</div>
     </div>
   </div>
 
@@ -117,7 +121,7 @@
       <div class="tbc">To be continued…</div>
       <button id="btnContinue" class="btn primary hidden">Continue to Chapter V</button>
       <button id="btnRetryChoice" class="btn primary hidden">Make a different choice</button>
-      <button id="btnReplay" class="btn primary">Play again</button>
+      <button id="btnReplay" class="btn primary">Title menu</button>
     </div>
   </div>
 

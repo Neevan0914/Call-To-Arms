@@ -103,6 +103,16 @@ export class HUD {
     while (this.el.notes.children.length > 4) this.el.notes.firstChild.remove();
   }
 
+  // the small "saved" mark; it sits outside the HUD so it also shows over cutscenes
+  saved(ok) {
+    if (!ok && this._saveFailed) return; // say it once, not at every beat
+    this._saveFailed = !ok;
+    const el = $('saveMark');
+    el.textContent = ok ? 'Progress saved' : 'Your browser is blocking saves. Progress will be lost when you close the game.';
+    el.classList.toggle('failed', !ok);
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  }
+
   subtitle(speaker, text, color = '#e8d9a8', italic = false) {
     if (!text) { this.el.sub.classList.remove('show'); return; }
     this.el.sub.innerHTML = `${speaker ? `<span class="spk" style="color:${color}">${speaker}</span>` : ''}<span class="line ${italic ? 'thought' : ''}">${text}</span>`;

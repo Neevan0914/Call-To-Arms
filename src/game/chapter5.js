@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { POND } from '../world/terrain.js';
 import { dressGhost, buildGhostRifle, buildGlint, GHOST_LOOK } from '../chars/ghost.js';
 import { GhostPresence } from '../chars/ghostanim.js';
+import { restoreLoadout } from './save.js';
 import { rand, clamp, easeInOut, damp } from '../core/utils.js';
 
 // ============================================================================
@@ -20,6 +21,7 @@ import { rand, clamp, easeInOut, damp } from '../core/utils.js';
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', general: '#d6bf7c', ghost: '#dfe3dc' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const GHOST = { max: 1200, rifle: 0.6, melee: 0.75 };
+const ghostHp = (stage) => GHOST.max * (4 - stage) / 3; // his health as each stage begins
 const MEMORY_KEY = 'cta-ghost';
 
 function ghostMemory() {
@@ -124,21 +126,59 @@ export const ChapterFive = {
   },
 
   // ===== Chapter V =====
-  async chapterFive(path = 'warn') {
+  // `from`: a beat to resume at (see save.js); `saved`: the save it came from
+  async chapterFive(path = 'warn', from = 'ghost', saved = null) {
     const g = this.g, A = g.audio, u = g.post.u;
+    const i = ['ghost', 'pond', 'ghostfight', 'ghostbeaten', 'waterback'].indexOf(from);
     this.phase = 'camp5';
     u.uFade.value = 1;
     this.setupCamp5(path);
     A.setMood('calm');
-    await this.briefing5();
-    await this.toThePond();
-    await this.ghostEncounter();
-    for (;;) { if (await this.ghostFight()) break; await this.ghostRetry(); }
-    await this.ghostEscape();
-    await this.takeCasing();
+    if (i > 0) this.resumeCamp5(from, saved);
+    if (i <= 0) { this.save('ghost', { path }); await this.briefing5(); }
+    if (i <= 1) { this.save('pond', { path }); await this.toThePond(); await this.ghostEncounter(); }
+    if (i <= 2) {
+      this.save('ghostfight', { path, stage: this.ghostState ? this.ghostState.stage : 1 });
+      for (;;) { if (await this.ghostFight()) break; await this.ghostRetry(); }
+    }
+    if (i <= 3) { this.save('ghostbeaten', { path }); await this.ghostEscape(); await this.takeCasing(); }
+    this.save('waterback', { path });
     await this.returnWithWater();
     rememberGhost({ met: (ghostMemory().met || 0) + 1 });
-    this.showEnd({ chapter: 'Chapter V — The Ghost', title: 'BRASS ON THE STONE', sub: 'He could have killed you. He wanted you to know it.' });
+    this.finish('ghost');
+  },
+
+  // set the stage for a save made after the briefing
+  resumeCamp5(from, saved) {
+    const g = this.g, p = g.player, A = g.audio, MP = g.millpond;
+    restoreLoadout(p, saved.player, { minRifle: 40 });
+    this.cans.visible = true;
+    let look = MP.spots.approach;
+    if (from === 'pond') g.hud.setObjective('Fetch water from the millpond behind the keep');
+    else if (from === 'waterback') {
+      p.revive(MP.spots.defeatPlayer.clone(), 0);
+      this.casingTaken = true;
+      A.setMood('sad');
+      look = this.kp(-44, 40);
+    } else {
+      // him, across the water, in the stage the fight had reached
+      p.revive(this.ground(MP.center.x + 1, MP.center.z - 17), 0);
+      p.equip('rifle', true);
+      A.birdsOn = false;
+      const stage = from === 'ghostfight' ? clamp(Math.floor(saved.data.stage) || 1, 1, 3) : 3;
+      const G = (this.ghost = this.spawnGhost(MP.spots.ghostShore.clone()));
+      this.ghostState = { hp: ghostHp(stage), stage, said: {} };
+      this._ghostArms('rifle');
+      this._placeGhost(this._pickNest(true));
+      G.lookAt = this.headOf(p);
+      GHOST_LOOK.rim.value = 0.16;
+      if (stage === 3) this._dropShroud(G);
+      look = G.position;
+    }
+    const dx = look.x - p.position.x, dz = look.z - p.position.z;
+    p.yaw = Math.atan2(dx, dz); p.h.root.rotation.y = p.yaw;
+    this.tween(g.post.u.uFade, 'value', 0, 2);
+    this.endCutscene({ yaw: Math.atan2(-dx, -dz), pitch: -0.02 });
   },
 
   // ---------- 1. the briefing: water, and a story ----------
@@ -480,6 +520,7 @@ export const ChapterFive = {
       // stage changes: a line, a cloud of smoke, a new nest
       if (D.stageChange) {
         D.stageChange = false;
+        this.save('ghostfight', { path: this.path5, stage: D.stage });
         this._glint(0);
         G.route = [];
         if (D.stage === 2) {
@@ -711,7 +752,7 @@ export const ChapterFive = {
     await this.wait(1.2);
     ds.classList.remove('hidden');
     await this.wait(2.6);
-    D.hp = D.stage === 1 ? GHOST.max : D.stage === 2 ? GHOST.max * (2 / 3) : GHOST.max / 3;
+    D.hp = ghostHp(D.stage);
     D.said.breathe = false;
     Object.assign(G.h.a, { kneel: 0, slump: 0, thrust: -1, hurt: 0, crouch: 0 });
     G.kb.set(0, 0, 0);

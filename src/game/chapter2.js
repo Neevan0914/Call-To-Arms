@@ -137,13 +137,24 @@ export const ChapterTwo = {
   },
 
   // ===== Chapter II =====
-  async chapterTwo() {
+  // `from`: 'keep' (the cell), or 'keepwalk' to resume just after the rescue
+  async chapterTwo(from = 'keep') {
     const g = this.g, p = g.player, K = g.kfort, S = K.spots, A = g.audio, u = g.post.u;
     this.phase = 'keep';
     this.setupKeep();
     u.uFade.value = 1; u.uEyelid.value = 1; u.uBlur.value = 0.8; u.uDesat.value = 0.3; u.uRedTint.value = 0;
     A.muffle = 0.5;
     A.setMood('silent');
+    if (from === 'keepwalk') {
+      this.forceBombingDone({ quiet: true });
+      this.forceRescueDone();
+      u.uFade.value = 1;
+      this.tween(u.uFade, 'value', 0, 2);
+      this.endCutscene({ yaw: Math.PI / 2 });
+      await this.afterRescue();
+      return;
+    }
+    this.save('keep');
     const M = this.marshal, G = this.guard;
 
     // ---------- 1. Wake up in the cell ----------
@@ -346,7 +357,12 @@ export const ChapterTwo = {
     this.forceRescueDone();
     this.endCutscene({ yaw: Math.PI / 2 });
 
+    await this.afterRescue();
+  },
+
+  async afterRescue() {
     // ---------- 5. Through the burning keep ----------
+    this.save('keepwalk');
     await this.walkOut();
     // ---------- 6. The General ----------
     await this.generalReveal();
@@ -354,19 +370,19 @@ export const ChapterTwo = {
     await this.chapterThree();
   },
 
-  startRaid() {
+  startRaid({ quiet = false } = {}) {
     const g = this.g, K = g.kfort, S = K.spots;
     if (g.raid) return;
     const from = K.center.clone().add(V(-30, 0, -470));
     const to = K.center.clone().add(V(10, 0, 700));
     g.raid = new Raid(g, { from, to, alt: 72, speed: 54, count: 5, targets: S.bombs, onImpact: (at) => this.bombImpact(at) });
-    g.audio.drone(22, 0.24, 0.45);
+    if (!quiet) g.audio.drone(22, 0.24, 0.45);
   },
 
   // skipped or not, the keep is bombed and burning when the rescue starts
-  forceBombingDone() {
+  forceBombingDone({ quiet = false } = {}) {
     const g = this.g, K = g.kfort, M = this.marshal, G = this.guard, u = g.post.u;
-    if (!g.raid && !this._impacts) this.startRaid();
+    if (!g.raid && !this._impacts) this.startRaid({ quiet });
     if (g.raid) {
       // anything still falling lands quietly (the player is out cold)
       for (const T of g.raid.targets) if (!T.dropped) { T.dropped = true; K.addCrater(T.p, 3); }
