@@ -1,12 +1,10 @@
 import * as THREE from 'three';
-import {
-  float, vec3, sin, cos, normalize, positionWorld, time, transformNormalToView, mix, smoothstep, length, cameraPosition, uniform,
-} from 'three/tsl';
 import { POND } from './terrain.js';
 import { boxUV, Batcher, M } from './fort.js';
 import { bakedMeshes, boundsOf } from '../core/assets.js';
 import { mulberry32 } from '../core/noise.js';
 import { windify } from './vegetation.js';
+import { waterMaterial, boulderGeometry } from './surfaces.js';
 
 // The millpond in the hollow north of Kharsk Keep, where the Seventh draws its water
 // (Chapter V). A still pool, a ruined stone mill with a broken wheel, reeds, boulders
@@ -30,24 +28,18 @@ export class Millpond {
     const wg = new THREE.CircleGeometry(1, 64);
     wg.rotateX(-Math.PI / 2);
     wg.scale(POND.rx * 1.45, 1, POND.rz * 1.45);
-    wg.translate(C.x, this.waterY, C.z);
-    // a peaty pool: dark water, the sky only as a soft, dimmed reflection
-    const wm = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.16, metalness: 0.0, specularIntensity: 0.45, specularColor: new THREE.Color(0.62, 0.72, 0.66) });
-    const p = positionWorld.xz, t = time;
-    // analytic slope of a few travelling ripples
-    const a1 = p.x.mul(1.3).add(t.mul(0.9)), a2 = p.y.mul(1.7).sub(t.mul(0.7)), a3 = p.x.add(p.y).mul(3.1).add(t.mul(1.8));
-    this.ripple = uniform(1);
-    const k = float(0.018).mul(this.ripple);
-    const dx = cos(a1).mul(1.3).add(cos(a3).mul(3.1 * 0.3)).mul(k);
-    const dz = cos(a2).mul(1.7).add(cos(a3).mul(3.1 * 0.3)).mul(k);
-    wm.normalNode = transformNormalToView(normalize(vec3(dx.negate(), 1, dz.negate())));
-    // deeper water is darker; looking across it, it mirrors the sky (environment reflection)
-    const toEye = cameraPosition.sub(positionWorld);
-    const graze = float(1).sub(smoothstep(0.0, 0.6, toEye.y.div(length(toEye))));
-    wm.colorNode = mix(vec3(0.012, 0.022, 0.018), vec3(0.03, 0.045, 0.04), graze);
+    // a peaty pool: dark water that mirrors the far bank (on Low, only the sky)
+    const { material: wm, ripple, mirror } = waterMaterial({ mirror: game.settings.quality !== 'low' });
+    this.ripple = ripple;
     this.water = new THREE.Mesh(wg, wm);
     this.water.receiveShadow = true;
     this.water.name = 'millpond';
+    this.water.position.copy(C);
+    if (mirror) {
+      this.water.add(mirror.target);
+      // the mirror image skips the grass: far too many blades for a reflection
+      mirror.reflector.getVirtualCamera(game.camera).layers.set(0);
+    }
     this.group.add(this.water);
 
     const B = new Batcher();
@@ -121,7 +113,7 @@ export class Millpond {
           this.group.add(m);
         }
       } else {
-        B.add(new THREE.IcosahedronGeometry(1, 1).scale(s, s * 0.75, s), mats.stone, M(pos.x, pos.y + s * 0.3, pos.z, 0, ry, 0));
+        B.add(boulderGeometry(Math.floor(ry * 100)).scale(s, s * 0.75, s), mats.rock, M(pos.x, pos.y + s * 0.3, pos.z, 0, ry, 0));
       }
       physics.addCircle(pos.x, pos.z, s * 0.75, s * 0.72, 'stone');
     };

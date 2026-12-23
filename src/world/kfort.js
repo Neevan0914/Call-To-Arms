@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
 import { KFORT } from './terrain.js';
-import { boxUV, Batcher, M } from './fort.js';
+import { boxUV, roofUV, Batcher, M } from './fort.js';
+import { crateGeometry, barrelGeometry, hoopGeometry } from './surfaces.js';
 
 // Chapter II: Kharsk Keep, a Kharzan stone stronghold. Thick stone curtain walls with
 // crenellations, corner towers, a command house, barracks, and a small stone cell block
@@ -23,9 +24,10 @@ export class KharzanFort {
       stone: base.stone.clone(), stoneDark: base.stone.clone(), plank: base.plank.clone(), logs: base.logs.clone(),
       roof: base.roof.clone(), metal: base.metal, dark: base.dark, sack: base.sack, bark: base.bark,
     };
-    mats.stone.color.set(0x9d978d);
-    mats.stoneDark.color.set(0x6f6a63);
-    mats.roof.color.set(0x6e6a68);
+    const hd = !!T.surfaces; // the masonry texture carries its own colour; the stand-in needs tinting
+    mats.stone.color.set(hd ? 0xd9d6d2 : 0x9d978d);
+    mats.stoneDark.color.set(hd ? 0xa3a09c : 0x6f6a63);
+    mats.roof.color.set(hd ? 0xa09c9c : 0x6e6a68);
     this.mats = mats;
     this.charrable = [mats.plank, mats.logs, mats.roof, mats.stone];
     this.charBase = this.charrable.map((m) => m.color.clone());
@@ -122,7 +124,7 @@ export class KharzanFort {
       const roofH = opts.roofH || 1.9;
       const slope = Math.hypot(d / 2 + 0.6, roofH), ang = Math.atan2(roofH, d / 2 + 0.6);
       add(boxUV(w + 1.0, 0.16, slope, 1.4), mats.roof, M(0, h + roofH / 2, -(d / 2 + 0.6) / 2, -ang, 0, 0));
-      add(boxUV(w + 1.0, 0.16, slope, 1.4), mats.roof, M(0, h + roofH / 2, (d / 2 + 0.6) / 2, ang, 0, 0));
+      add(roofUV(w + 1.0, 0.16, slope, 1.4, 1), mats.roof, M(0, h + roofH / 2, (d / 2 + 0.6) / 2, ang, 0, 0));
       const tri = new THREE.Shape();
       tri.moveTo(-d / 2, 0); tri.lineTo(d / 2, 0); tri.lineTo(0, roofH); tri.closePath();
       const tg = new THREE.ExtrudeGeometry(tri, { depth: 0.2, bevelEnabled: false });
@@ -131,7 +133,7 @@ export class KharzanFort {
       tg.rotateY(Math.PI / 2);
       add(tg, wallMat, M(w / 2 - 0.1, h, 0));
       add(tg, wallMat, M(-w / 2 - 0.1, h, 0));
-      add(boxUV(1.3, 2.2, 0.1), mats.plank, M(0, 1.1, d / 2 + 0.04));
+      add(boxUV(1.3, 2.2, 0.1, 1.5, true), mats.plank, M(0, 1.1, d / 2 + 0.04));
       add(boxUV(1.6, 0.2, 0.2), mats.stoneDark, M(0, 2.3, d / 2 + 0.06));
       for (const wx of opts.windows || [-w / 3, w / 3]) {
         add(boxUV(0.9, 0.8, 0.06), mats.dark, M(wx, 1.8, d / 2 + 0.02));
@@ -231,7 +233,7 @@ export class KharzanFort {
       const [dx, dz] = W(x1 - 0.02, 11.42);
       this.cellDoor = new THREE.Group();
       this.cellDoor.position.set(dx, y0, dz);
-      const dm = new THREE.Mesh(boxUV(0.08, 2.15, 1.16), mats.plank);
+      const dm = new THREE.Mesh(boxUV(0.08, 2.15, 1.16, 1.5, true), mats.plank);
       dm.position.set(0, 1.08, 0.58); dm.castShadow = dm.receiveShadow = true;
       this.cellDoor.add(dm);
       for (const yy of [0.5, 1.7]) { const s = new THREE.Mesh(boxUV(0.1, 0.1, 1.1), mats.metal); s.position.set(0.03, yy, 0.58); this.cellDoor.add(s); }
@@ -258,16 +260,17 @@ export class KharzanFort {
     }
 
     // ---------------- Props ----------------
-    const crate = boxUV(1, 1, 1, 0.9);
+    const crate = crateGeometry();
     const addCrate = (lx, lz, s, ry, stack = 1) => {
       const [x, z] = W(lx, lz);
       for (let k = 0; k < stack; k++) B.add(crate, mats.plank, M(x, y0 + s / 2 + k * s, z, 0, ry + k * 0.3, 0, s, s, s));
       physics.addBox(new THREE.Vector3(x - s * 0.6, y0 - 0.5, z - s * 0.6), new THREE.Vector3(x + s * 0.6, y0 + s * stack, z + s * 0.6));
     };
-    const barrel = new THREE.CylinderGeometry(0.33, 0.33, 0.95, 12);
+    const barrel = barrelGeometry(), hoops = [-0.36, -0.17, 0.17, 0.36].map(hoopGeometry);
     const addBarrel = (lx, lz) => {
       const [x, z] = W(lx, lz);
       B.add(barrel, mats.plank, M(x, y0 + 0.47, z));
+      for (const h of hoops) B.add(h, mats.metal, M(x, y0 + 0.47, z));
       physics.addCircle(x, z, 0.38, 1, 'wood');
     };
     addCrate(-6, -18, 1.0, 0.2, 2); addCrate(-7.4, -16.6, 0.9, -0.3); addCrate(6.5, -19, 1.1, 0.1, 2); addCrate(-21, 2, 1.0, 0.4);

@@ -92,7 +92,9 @@ export class Effects {
     this.add = new ParticleSystem(scene, 2500, T.dot, THREE.AdditiveBlending, false);
     const atmo = game && game.atmo;
     this.smoke = new ParticleSystem(scene, 2200, T.smoke, THREE.NormalBlending, true, atmo);
+    this.fire = new ParticleSystem(scene, 1400, T.flame, THREE.AdditiveBlending, false); // flame tongues (upright)
     this.emitters = [];
+    this._decals(scene);
 
     // bullet trails: camera-facing ribbons along the bullet path that linger and fade
     this.trails = [];
@@ -295,6 +297,55 @@ export class Effects {
 
   setScale() {}
 
+  // one flame tongue: stays upright, leaning and swaying only slightly
+  flame(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a) {
+    const F = this.fire, i = F.cursor;
+    F.emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, 0.6, -0.4, 0.18);
+    F.rot[i] = rand(-0.22, 0.22); F.rv[i] = rand(-0.5, 0.5);
+  }
+
+  // Scorched ground left under explosions (a fixed pool, oldest reused first).
+  _decals(scene) {
+    const Z = 256, h = Z / 2, c = document.createElement('canvas'); c.width = c.height = Z;
+    {
+      const x = c.getContext('2d');
+      const g = x.createRadialGradient(h, h, 2, h, h, h * 0.8);
+      g.addColorStop(0, 'rgba(10,8,6,0.95)'); g.addColorStop(0.4, 'rgba(20,16,12,0.8)'); g.addColorStop(0.75, 'rgba(38,30,22,0.35)'); g.addColorStop(1, 'rgba(38,30,22,0)');
+      x.fillStyle = g; x.fillRect(0, 0, Z, Z);
+      for (let i = 0; i < 90; i++) { // thrown soil
+        const a = Math.random() * 6.28, r0 = h * rand(0.2, 0.5), r1 = h * rand(0.55, 0.98);
+        x.strokeStyle = `rgba(16,12,9,${rand(0.1, 0.4)})`; x.lineWidth = rand(1, 6);
+        x.beginPath(); x.moveTo(h + Math.cos(a) * r0, h + Math.sin(a) * r0); x.lineTo(h + Math.cos(a) * r1, h + Math.sin(a) * r1); x.stroke();
+      }
+    }
+    const scorch = new THREE.CanvasTexture(c); scorch.colorSpace = THREE.SRGBColorSpace;
+    // a grid, so the mark can be draped over uneven ground
+    const mat = new THREE.MeshStandardMaterial({ map: scorch, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    this.scorches = Array.from({ length: 16 }, () => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 6, 6), mat);
+      m.visible = false; m.renderOrder = 1; m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    });
+    this._sc = 0;
+  }
+
+  scorch(p, size) {
+    const T = this.game && this.game.terrain;
+    if (!T || Math.abs(p.y - T.getHeight(p.x, p.z)) > 1.6) return;
+    const m = this.scorches[this._sc++ % this.scorches.length];
+    const g = m.geometry.attributes.position, a = Math.random() * 6.28, ca = Math.cos(a) * size, sa = Math.sin(a) * size;
+    const uv = m.geometry.attributes.uv, y0 = T.getHeight(p.x, p.z);
+    for (let i = 0; i < g.count; i++) {
+      const u = uv.getX(i) - 0.5, v = 0.5 - uv.getY(i);
+      const x = u * ca - v * sa, z = u * sa + v * ca;
+      g.setXYZ(i, x, T.getHeight(p.x + x, p.z + z) - y0 + 0.035, z);
+    }
+    g.needsUpdate = true;
+    m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere();
+    m.position.set(p.x, y0, p.z); m.visible = true;
+  }
+
   flashLight(pos, intensity = 40, dur = 0.06, color = 0xffb060, dist = 14) {
     const L = this.lights[this.lightCursor];
     this.lightCursor = (this.lightCursor + 1) % this.lights.length;
@@ -388,11 +439,18 @@ export class Effects {
   }
 
   explosion(p, scale = 1) {
+    this.scorch(p, 4.5 * scale);
     this.flashLight(p.clone().setY(p.y + 1.5), 900 * scale, 0.35, 0xffa050, 45 * scale);
     for (let i = 0; i < 40 * scale; i++) {
       const a = Math.random() * 6.28, u = rand(0.2, 1);
       this.add.emit(p.x + rand(-0.5, 0.5), p.y + rand(0, 1), p.z + rand(-0.5, 0.5), Math.cos(a) * u * 9 * scale, rand(3, 12) * scale, Math.sin(a) * u * 9 * scale,
-        rand(0.25, 0.7), rand(1.5, 3) * scale, rand(3, 5) * scale, 3.5, rand(1.2, 1.9), 0.4, 0.9, 4.5, 2);
+        rand(0.2, 0.5), rand(0.9, 1.8) * scale, rand(2, 3.4) * scale, 1.5, rand(0.5, 0.8), 0.14, 0.5, 4.5, 2);
+    }
+    for (let i = 0; i < 34 * scale; i++) { // rolling flame inside the smoke
+      const a = Math.random() * 6.28, u = rand(0.1, 1), j = this.fire.cursor;
+      this.fire.emit(p.x + rand(-0.6, 0.6), p.y + rand(0.2, 1.4), p.z + rand(-0.6, 0.6), Math.cos(a) * u * 7 * scale, rand(2, 10) * scale, Math.sin(a) * u * 7 * scale,
+        rand(0.35, 0.9), rand(1.4, 2.6) * scale, rand(2.6, 4.4) * scale, 2.6, rand(0.95, 1.4), 0.4, 0.8, 3.8, -1);
+      this.fire.rot[j] = Math.random() * 6.28;
     }
     for (let i = 0; i < 50 * scale; i++) {
       const a = Math.random() * 6.28, u = rand(0.1, 1);
@@ -494,8 +552,13 @@ export class Effects {
       while (e.acc > 0.03) {
         e.acc -= 0.03;
         const s = e.scale;
-        this.add.emit(e.pos.x + rand(-0.25, 0.25) * s, e.pos.y + rand(0, 0.2), e.pos.z + rand(-0.25, 0.25) * s, rand(-0.2, 0.2), rand(0.8, 1.8) * s, rand(-0.2, 0.2),
-          rand(0.4, 0.8), rand(0.5, 0.8) * s, 0.1, 2.2, rand(0.7, 1.0), 0.25, 0.75, 0.5, -0.5, 0.15);
+        // tall tongues in the middle, short ones licking round the edge, a glow in the coals
+        const ra = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * 0.32, hot = 1 - rr * 1.6;
+        const fx = e.pos.x + Math.cos(ra) * rr * s, fz = e.pos.z + Math.sin(ra) * rr * s;
+        const f0 = rand(0.55, 0.95) * s * (0.55 + hot * 0.6);
+        this.flame(fx, e.pos.y + f0 * 0.3 + rand(0, 0.08), fz, -Math.cos(ra) * 0.12, rand(0.5, 1.2) * s, -Math.sin(ra) * 0.12,
+          rand(0.3, 0.65), f0, f0 * 0.55, 1.9, rand(0.75, 1.05), 0.4, 0.62);
+        if (Math.random() < 0.2) this.add.emit(e.pos.x, e.pos.y + 0.12 * s, e.pos.z, 0, 0.1, 0, rand(0.3, 0.6), 0.9 * s, 0.7 * s, 1.5, 0.42, 0.09, 0.3, 0, 0, 0.3);
         if (Math.random() < 0.35) this.smoke.emit(e.pos.x, e.pos.y + 1.0 * s, e.pos.z, rand(-0.2, 0.2), rand(0.6, 1.2), rand(-0.2, 0.2), rand(3, 5), 0.4, 2.8 * s, 0.25, 0.24, 0.23, 0.28, 0.3, -0.05, 0.2);
         if (Math.random() < 0.08) this.add.emit(e.pos.x, e.pos.y + 0.3, e.pos.z, rand(-0.5, 0.5), rand(1.5, 3), rand(-0.5, 0.5), rand(0.8, 1.6), 0.04, 0.02, 5, 2.5, 0.6, 1, 0.3, -0.2);
       }
@@ -529,5 +592,6 @@ export class Effects {
     }
     this.add.update(dt);
     this.smoke.update(dt);
+    this.fire.update(dt);
   }
 }

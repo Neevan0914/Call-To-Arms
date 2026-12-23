@@ -29,7 +29,8 @@ export class Post {
     this.u = {
       uTime: uniform(0), uAspect: uniform(1), uRes: uniform(new THREE.Vector2(1, 1)),
       uBlur: uniform(0), uEyelid: uniform(0), uDamage: uniform(0), uDesat: uniform(0), uFade: uniform(0),
-      uVignette: uniform(0.55), uGrain: uniform(0.03), uChroma: uniform(0.0007), uRedTint: uniform(0),
+      uVignette: uniform(0.28), uGrain: uniform(0.016), uChroma: uniform(0.0004), uRedTint: uniform(0),
+      uSharp: uniform(quality === 'low' ? 0.2 : 0.45),
     };
     // sun shafts (Game sets sunDir / sunColor / rayScale on this, as before)
     this.world = { sunDir: new THREE.Vector3(0, 1, 0), sunColor: new THREE.Color(1.0, 0.78, 0.5), rayScale: 1 };
@@ -166,7 +167,7 @@ export class Post {
     // --- bloom ---
     let hdr = dofNode;
     if (!low && !dbg.has('nobloom')) {
-      const b = (this._bloom = bloom(dofNode, 0.22, 0.55, 0.92));
+      const b = (this._bloom = bloom(dofNode, 0.2, 0.6, 1.0));
       hdr = dofNode.add(b);
     }
 
@@ -187,19 +188,28 @@ export class Post {
         col.divAssign(16.0);
       }).Else(() => {
         const d = c.mul(u.uChroma.mul(r.mul(2.0).add(1.0)));
-        col.assign(vec3(ldr.sample(uv.add(d)).r, ldr.sample(uv).g, ldr.sample(uv.sub(d)).b));
+        const mid = ldr.sample(uv).rgb.toVar();
+        col.assign(vec3(ldr.sample(uv.add(d)).r, mid.g, ldr.sample(uv.sub(d)).b));
+        // sharpen what the temporal anti-aliasing softened, clamped to the neighbourhood so
+        // bright edges never ring
+        const px = vec2(1).div(u.uRes);
+        const n0 = ldr.sample(uv.add(px.mul(vec2(0, 1)))).rgb.toVar(), n1 = ldr.sample(uv.sub(px.mul(vec2(0, 1)))).rgb.toVar();
+        const n2 = ldr.sample(uv.add(px.mul(vec2(1, 0)))).rgb.toVar(), n3 = ldr.sample(uv.sub(px.mul(vec2(1, 0)))).rgb.toVar();
+        const lo = min(mid, min(min(n0, n1), min(n2, n3))), hi = max(mid, max(max(n0, n1), max(n2, n3)));
+        const soft = n0.add(n1).add(n2).add(n3).mul(0.25);
+        col.addAssign(clamp(mid.add(mid.sub(soft).mul(u.uSharp)), lo.mul(0.92), hi.mul(1.06)).sub(mid));
       });
       // split toning: cool shadows, warm highlights
       const l = dot(col, LUMA);
-      col.assign(mix(col, col.mul(vec3(0.94, 1.0, 1.06)), float(1).sub(smoothstep(0.0, 0.45, l)).mul(0.35)));
+      col.assign(mix(col, col.mul(vec3(0.93, 1.0, 1.07)), float(1).sub(smoothstep(0.0, 0.45, l)).mul(0.4)));
       col.assign(mix(col, col.mul(vec3(1.06, 1.0, 0.92)), smoothstep(0.5, 1.0, l).mul(0.28)));
-      col.assign(col.sub(0.5).mul(1.06).add(0.5));
+      col.assign(mix(col, col.mul(col).mul(vec3(3).sub(col.mul(2))), 0.16));
       const l2 = dot(col, LUMA);
-      col.assign(mix(vec3(l2), col, 1.08));
+      col.assign(mix(vec3(l2), col, 1.12));
       col.assign(mix(col, vec3(l), u.uDesat));
       col.assign(mix(col, col.mul(vec3(1.25, 0.7, 0.65)), u.uRedTint));
       // vignette
-      const v = smoothstep(1.05, 0.28, r);
+      const v = smoothstep(1.15, 0.35, r);
       col.mulAssign(mix(float(1), v, u.uVignette));
       // damage edges
       const edge = smoothstep(0.35, 0.95, r);

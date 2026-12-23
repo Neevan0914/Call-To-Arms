@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
 import { boxUV, Batcher, M } from './fort.js';
+import { crateGeometry, boulderGeometry } from './surfaces.js';
 
 // Chapter III set dressing along the long road (Kharsk Keep -> Hollin Ridge): a signpost,
 // a looted wagon, an abandoned campsite, a Kharzan checkpoint and a rocky narrows.
@@ -54,7 +55,7 @@ export class Roadside {
       const lying = new THREE.CylinderGeometry(0.55, 0.55, 0.1, 14);
       B.add(lying, mats.plank, M(F.p.x - F.f.x * 2.6 + F.r.x * 1.4, F.p.y + 0.06, F.p.z - F.f.z * 2.6 + F.r.z * 1.4, 0, 0, 0));
       solid(F.p, 1.6, 1.6, 1.4);
-      const crate = boxUV(1, 1, 1, 0.9);
+      const crate = crateGeometry();
       for (let i = 0; i < 5; i++) {
         const s = 0.5 + rnd() * 0.4;
         const q = F.p.clone().addScaledVector(F.r, 1.6 + rnd() * 2.5).addScaledVector(F.f, (rnd() - 0.5) * 4);
@@ -146,11 +147,11 @@ export class Roadside {
         const side = i % 2 ? 1 : -1;
         const F = frame(SITES.narrows - 22 + rnd() * 44, side * (6 + rnd() * 9));
         const s = 0.8 + rnd() * rnd() * 3.2;
-        const g = new THREE.DodecahedronGeometry(1, 1);
-        const gp = g.attributes.position;
-        for (let k = 0; k < gp.count; k++) { const f = 0.8 + rnd() * 0.35; gp.setXYZ(k, gp.getX(k) * f, gp.getY(k) * f * 0.8, gp.getZ(k) * f); }
-        g.computeVertexNormals();
-        B.add(g, mats.stone, M(F.p.x, F.p.y + s * 0.35, F.p.z, rnd(), rnd() * 6, rnd(), s * (1 + rnd() * 0.6), s, s * (1 + rnd() * 0.5)));
+        // (the first version drew 432 numbers here: draw them still, so every rock and its
+        // collider stay where they were)
+        for (let k = 0; k < 432; k++) rnd();
+        const g = boulderGeometry(500 + i, 26).scale(1.16, 1.16, 1.16);
+        B.add(g, mats.rock, M(F.p.x, F.p.y + s * 0.35, F.p.z, rnd(), rnd() * 6, rnd(), s * (1 + rnd() * 0.6), s, s * (1 + rnd() * 0.5)));
         if (s > 0.9) physics.addCircle(F.p.x, F.p.z, s * 0.95, s * 1.1, 'stone');
       }
     }
@@ -169,7 +170,7 @@ export class Roadside {
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;
       const x = p.x + Math.cos(a) * 0.6, z = p.z + Math.sin(a) * 0.6;
-      B.add(new THREE.DodecahedronGeometry(0.17, 0), mats.stone, M(x, T.getHeight(x, z) + 0.07, z, rnd(), rnd(), rnd()));
+      B.add(boulderGeometry(i, 5).scale(0.2, 0.17, 0.2), mats.rock, M(x, T.getHeight(x, z) + 0.07, z, rnd(), rnd(), rnd()));
     }
     for (let i = 0; i < 4; i++) B.add(new THREE.CylinderGeometry(0.05, 0.06, 0.8, 6), mats.bark, M(p.x, p.y + 0.18, p.z, 1.1, (i / 4) * Math.PI * 2, 0));
   }

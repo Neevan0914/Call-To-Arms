@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   attribute, texture, positionWorld, positionGeometry, varying, cameraPosition, length, vec2, normalView, cameraViewMatrix, float, vec3, vec4, mix, max, sqrt, dot, normalize,
-  smoothstep as tSmooth, clamp as tClamp, select,
+  smoothstep as tSmooth, clamp as tClamp, select, mx_noise_float,
 } from 'three/tsl';
 import { Simplex2, fbm } from '../core/noise.js';
 import { smoothstep, lerp, clamp } from '../core/utils.js';
@@ -75,10 +75,14 @@ function groundMaterial(G, T) {
   let R = sampleLayer(rC, rN, uvA.mul(0.3), uvB.mul(0.5), 0.3, 0.21, 0.14);
   R = mixL(R, Mo, tSmooth(0.5, 0.8, mac.b).mul(0.25));
   const D = sampleLayer(dC, dN, uvA.mul(0.6), uvB, wB, 0.42, 0.08);
+  // mid-scale life for ground beyond the grass blades: mottled turf, worn and mossy patches
+  const m1 = mx_noise_float(wxz.mul(0.09)), m2 = mx_noise_float(wxz.mul(0.38)), m3 = mx_noise_float(wxz.mul(1.7));
+  const patch = m1.mul(0.55).add(m2.mul(0.35)).add(m3.mul(0.2));
+  Gl.c = Gl.c.mul(patch.mul(0.42).add(1)).mul(mix(vec3(1), vec3(1.22, 1.08, 0.72), tSmooth(0.12, 0.5, m2.add(m1.mul(0.6))).mul(0.55)));
   const wf = tClamp(splat.y.add(mac.r.sub(0.5).mul(0.4)), 0.0, 1.0);
   const wd = tClamp(splat.x.add(mac2.sub(0.5).mul(0.25)), 0.0, 1.0);
   const L1 = mixL(Gl, F, hb(Gl.h, F.h, wf, 1.1));
-  const L2 = mixL(L1, R, select(splat.z.greaterThan(0.001), hb(L1.h, R.h.add(0.15), splat.z, 1.6), float(0)));
+  const L2 = mixL(L1, R, select(splat.z.greaterThan(0.001), hb(L1.h, R.h.add(0.15), tClamp(splat.z.mul(patch.mul(1.5).add(1.0)), 0.0, 1.0), 1.6), float(0)));
   const gL = mixL(L2, D, select(wd.greaterThan(0.001), hb(L2.h, D.h, wd, 1.4), float(0)));
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.96, metalness: 0 });
   const gLc = gL.c.toVar(), gLao = gL.ao.toVar(), gLn = gL.n.toVar(), gLr = gL.r.toVar();
