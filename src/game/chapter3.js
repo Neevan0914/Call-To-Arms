@@ -548,7 +548,7 @@ export const ChapterThree = {
     this.colonel.lookAt = p.position;
     await this.until(() => met && p.alive);
     g.hud.setMarker(null);
-    if (choice === 'warn') { await this.endingWarn(); await this.chapterFour(); } else await this.endingSealed();
+    if (choice === 'warn') { await this.endingWarn(); await this.chapterFour(); } else { await this.endingSealed(); await this.chapterFive('sealed'); }
   },
 
   // stage the player and the Colonel face to face
@@ -601,14 +601,16 @@ export const ChapterThree = {
       await this.wait(1.0);
       A.siren(10, 0.07);
       this.bark('Velmoran Soldier', 'KHARZANS! On the walls — they\'re everywhere!', COL.ally, 3, 'soldier', 'panic');
-      for (let i = 0; i < 6; i++) setTimeout(() => this.hqShell(H.center.clone().add(V(rand(-25, 25), 0, rand(-25, 25)))), 800 + i * rand(700, 1200));
+      for (let i = 0; i < 6; i++) setTimeout(() => { if (this.phase !== 'camp5') this.hqShell(H.center.clone().add(V(rand(-25, 25), 0, rand(-25, 25)))); }, 800 + i * rand(700, 1200));
       this.shot((t, o) => { o.pos.copy(H.center).add(V(-30 + t * 6, 24 - t * 4, 48)); o.look.copy(H.center).add(V(0, 2, -6)); o.fov = 52; }, 8);
       await this.wait(6.5);
       this.tween(u.uFade, 'value', 1, 2.5);
       this.tween(A, 'muffle', 0.6, 2.5);
       await this.wait(2.8);
+      g.hud.titleCard('THE SEAL HELD', 'You delivered the plans. Nobody read them in time.', 4.2);
+      await this.wait(4.8);
     }, { canSkip: true });
-    this.finish('sealed');
+    // the story goes straight on: Chapter V
   },
 
   // ---------- ending B: warn Command ----------

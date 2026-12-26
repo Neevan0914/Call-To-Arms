@@ -50,6 +50,7 @@ export class Story {
   async resume(s) {
     const { beat, data = {} } = s;
     restoreStats(this.g.player, s.stats);
+    if (beat === 'end' && data.screen === 'sealed') { await this.chapterFive('sealed'); return; } // saved when the held seal still stopped at an end screen
     if (beat === 'end') { this.g.post.u.uFade.value = 1; this.clearChapterOne(); this.showEnd(END_SCREENS[data.screen]); return; }
     if (CHAPTER_ONE.includes(beat)) { await this.chapterOne(beat); return; }
     if (beat === 'keep' || beat === 'keepwalk') { await this.chapterTwo(beat); return; }

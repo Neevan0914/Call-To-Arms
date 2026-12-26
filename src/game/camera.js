@@ -105,7 +105,7 @@ export class CameraRig {
       if (hit) finalLen = Math.max(0.3, hit.dist - 0.25);
       this.camLen = damp(this.camLen ?? finalLen, finalLen, finalLen < (this.camLen ?? 0) ? 30 : 6, realDt);
       const pos = origin.addScaledVector(dir, this.camLen);
-      const gh = g.terrain.getHeight(pos.x, pos.z) + 0.25;
+      const gh = g.terrain.cameraFloor(pos.x, pos.z, 0.25);
       if (pos.y < gh) pos.y = gh;
       cam.position.copy(pos);
       const look = sh.addScaledVector(f, 30);
@@ -123,7 +123,7 @@ export class CameraRig {
       this.track.t = Math.min(this.track.dur, this.track.t + dt);
       this._applyTrack(this.track.dur > 0 ? this.track.t / this.track.dur : 1);
       cam.position.copy(this.cutPos);
-      const gh = g.terrain.getHeight(cam.position.x, cam.position.z) + 0.2;
+      const gh = g.terrain.cameraFloor(cam.position.x, cam.position.z, 0.2);
       if (cam.position.y < gh) cam.position.y = gh;
       cam.lookAt(this.cutLook);
       cam.fov = this.cutFov;

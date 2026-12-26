@@ -21,7 +21,7 @@ export const CHAPTERS = [
 
 // The screens a chapter can end on. `next` is the path into Chapter V.
 export const END_SCREENS = {
-  sealed: { chapter: 'Chapter III — The Long Road', title: 'THE SEAL HELD', sub: 'You delivered the plans. Nobody read them in time.', retry: true, next: 'sealed' },
+  sealed: { chapter: 'Chapter III — The Long Road', title: 'THE SEAL HELD', sub: 'You delivered the plans. Nobody read them in time.', next: 'sealed' }, // only in older saves: the story now runs straight on
   keep: { chapter: 'Chapter III — The Long Road', title: 'HOLLIN RIDGE BURNS', sub: 'You kept the secret. Now the secret keeps you.', retry: true, next: 'keep' },
   axe: { chapter: 'Chapter IV — Iron and Ash', title: 'THE WEIGHT OF THE AXE', sub: 'He surrendered twice. You only believed him once.', next: 'warn' },
   ghost: { chapter: 'Chapter V — The Ghost', title: 'BRASS ON THE STONE', sub: 'He could have killed you. He wanted you to know it.' },

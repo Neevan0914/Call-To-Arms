@@ -4,6 +4,8 @@ import { KFORT } from './terrain.js';
 import { boxUV, roofUV, Batcher, M } from './fort.js';
 import { crateGeometry, barrelGeometry, hoopGeometry } from './surfaces.js';
 
+const RUBBLE = 26; // stones thrown out by each bomb
+
 // Chapter II: Kharsk Keep, a Kharzan stone stronghold. Thick stone curtain walls with
 // crenellations, corner towers, a command house, barracks, and a small stone cell block
 // where the player is interrogated. Supports bomb craters, burning and a swinging lamp.
@@ -299,17 +301,20 @@ export class KharzanFort {
       const c = document.createElement('canvas'); c.width = c.height = 128;
       const ctx = c.getContext('2d');
       const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-      g.addColorStop(0, 'rgba(12,10,8,0.95)'); g.addColorStop(0.45, 'rgba(30,24,18,0.85)'); g.addColorStop(0.75, 'rgba(60,48,36,0.4)'); g.addColorStop(1, 'rgba(60,48,36,0)');
+      g.addColorStop(0, 'rgba(14,11,8,0.96)'); g.addColorStop(0.5, 'rgba(30,24,18,0.9)'); g.addColorStop(0.75, 'rgba(48,38,28,0.45)'); g.addColorStop(1, 'rgba(56,44,32,0)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
-      this.craterMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+      const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+      this.craterMat = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
       this.craterGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     }
+    this.stone = boxUV(1, 0.7, 0.8, 1.2); // broken masonry, strewn round each crater
     // the glow of the burning keep borrows Fort Velmar's campfire light in Chapter II
     // (lights are never added at runtime: that would recompile every shader)
     this.velmar = velmar;
     this.fireLight = null;
     this.burning = 0;
     this.char = 0;
+    this.lit = 0; // fires burning so far
 
     const P = (lx, lz) => { const [x, z] = W(lx, lz); return new THREE.Vector3(x, terrain.getHeight(x, z), z); };
     this.spots = {
@@ -364,15 +369,22 @@ export class KharzanFort {
     m.receiveShadow = true;
     m.renderOrder = 1;
     this.group.add(m);
+    const B = new Batcher();
+    for (let i = 0; i < RUBBLE; i++) {
+      const a = Math.random() * 6.28, d = r * (0.45 + Math.random() * 0.7), s = 0.18 + Math.random() ** 3 * 0.75;
+      const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+      if (this.inCell({ x, z })) continue; // the cell has a roof
+      B.add(this.stone, this.mats.stoneDark, M(x, this.game.terrain.getHeight(x, z) + s * 0.2, z, Math.random() * 3, Math.random() * 6, Math.random() * 3, s, s, s));
+    }
+    B.build(this.group);
   }
 
   // set the keep ablaze: fire emitters on roofs / stores, a warm glow, charring materials
   ignite(effects, count = Infinity) {
     const F = this.spots.fires;
-    this._lit = this._lit || 0;
-    const n = Math.min(F.length, this._lit + count);
-    for (; this._lit < n; this._lit++) {
-      const f = F[this._lit];
+    const n = Math.min(F.length, this.lit + count);
+    for (; this.lit < n; this.lit++) {
+      const f = F[this.lit];
       effects.addFire(f.p.clone().setY(f.p.y + f.y), f.s);
     }
   }

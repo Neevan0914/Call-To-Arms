@@ -25,7 +25,7 @@ import { loadAssets, loadTextures } from '../core/assets.js';
 import { setAnimLibrary, animLibrary } from '../chars/humanoid.js';
 import { useMocapSlashes } from '../chars/swordplay.js';
 import { People } from '../chars/modelrig.js';
-import { setWeaponAssets } from '../chars/weapons.js';
+import { setWeaponAssets, setGearLod, addFar } from '../chars/weapons.js';
 
 // Helmet tints per faction (multiplied into the helmet's paint).
 const HELMET_TINT = { flared: [0.62, 0.68, 0.74], crested: [0.6, 0.63, 0.46], deep: [0.85, 0.9, 0.75], brodie: [0.85, 0.9, 0.75] };
@@ -169,6 +169,7 @@ export class Game {
     progress(0.86, 'Compiling shaders…'); await nextFrame();
     this.atmo.setupScene(this.scene);
     this.rig.update(0.016, 0.016);
+    this._findSites();
     try { await renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn('[compile]', e); }
     this.post.render(0.016);
     this.effects.setScale(renderer, this.camera);
@@ -290,9 +291,11 @@ export class Game {
     const src = this.assets && this.assets[`helmet_${kind}`];
     let h = null;
     if (src) {
-      h = src.clone(true);
-      const t = HELMET_TINT[kind];
-      h.traverse((o) => {
+      h = new THREE.Group();
+      const near = src.clone(true), t = HELMET_TINT[kind];
+      h.add(near);
+      addFar(h, near, `helmet_${kind}`, this.assets.gear_far, t);
+      near.traverse((o) => {
         if (!o.isMesh || !/paint/i.test(o.material.name)) return;
         o.material = o.material.clone();
         if (t) o.material.color.multiply(new THREE.Color(t[0], t[1], t[2]));
@@ -391,6 +394,23 @@ export class Game {
     return res;
   }
 
+  // The buildings of the other chapters stand in the same world, hundreds of metres off in the
+  // haze. Leave out what's too far to see. (By layer, not `visible`: the story owns that, and
+  // lights must stay or every shader would be rebuilt.)
+  _findSites() {
+    this.sites = [];
+    for (const { group } of [this.fort, this.hq, this.kfort, this.roadside, this.defenses]) {
+      group.updateMatrixWorld(true);
+      group.traverse((o) => { if (o.isMesh) this.sites.push({ o, box: new THREE.Box3().setFromObject(o), layers: o.layers.mask }); });
+    }
+  }
+
+  cullWorld() {
+    const cp = this.camera.position;
+    for (const s of this.sites) s.o.layers.mask = s.box.distanceToPoint(cp) > 420 ? 0 : s.layers;
+    this.millpond.cull(cp);
+  }
+
   // ---------- main loop ----------
   frame() {
     const realDt = Math.min(this.clock.getDelta(), 0.05);
@@ -402,7 +422,13 @@ export class Game {
       this.nav.beginFrame();
       for (const s of this.soldiers) s.update(dt);
       const cp = this.camera.position;
-      for (const s of this.soldiers) if (s.h.lodMeshes) s.h.setLod(s.position.distanceTo(cp) > 30 ? 1 : 0);
+      // people swap to their light models by how big they look: 18 m away unzoomed, further when aiming
+      const zoom = Math.tan((this.camera.fov * Math.PI) / 360) / 0.65;
+      for (const s of this.soldiers) {
+        const d = s.position.distanceTo(cp) * zoom, k = s.alive ? 1 : 0.7;
+        if (s.h.lodMeshes) s.h.setLod(d > (s.h.lod ? 16 : 18) * k ? 1 : 0);
+        if (s.droppedWeapon) setGearLod(s.droppedWeapon, d > 12 ? 1 : 0);
+      }
       this.fort.update(dt, this.time);
       this.hq.update(dt, this.time);
       this.kfort.update(dt, this.time);
@@ -415,6 +441,7 @@ export class Game {
     const focus = this.started ? this.player.position : this.camera.position;
     this.atmo.update(this.camera, this._tmp.copy(focus));
     this.skyBodies.update(this.camera);
+    this.cullWorld();
     this.vegetation.update(dt, this.camera);
     this.grass.update(dt, this.camera, this.player.position);
     this.meadow.update(dt, this.camera, this.player.position);

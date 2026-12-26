@@ -72,21 +72,42 @@ const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
 
 // Optional glTF weapon models (stock at origin, barrel along +X). When present they
 // replace the procedural rifles; grip points were measured on the models.
-const ASSETS = { rifle: null, lmg: null, sabre: null, scabbard: null, axe: null };
+const ASSETS = { rifle: null, lmg: null, sabre: null, scabbard: null, axe: null, gear_far: null };
 export function setWeaponAssets(a) { for (const k of Object.keys(ASSETS)) ASSETS[k] = a[k] || null; }
 
-function fromAsset(src) {
+// Models with a far version hold both, named 'near' and 'far'; one of them shows.
+export function setGearLod(model, i) {
+  for (const c of model.children) if (c.name === 'near') c.visible = !i; else if (c.name === 'far') c.visible = !!i;
+}
+// `tint`: colour multiplier for the far mesh, whose material is shared otherwise
+export function addFar(group, near, key, gearFar = ASSETS.gear_far, tint = null) {
+  const src = gearFar && gearFar.getObjectByName(key);
+  if (!src) return;
+  near.name = 'near';
+  const far = src.clone();
+  far.name = 'far'; far.visible = false;
+  far.rotation.copy(near.rotation);
+  far.castShadow = true; far.receiveShadow = true;
+  if (tint) { far.material = far.material.clone(); far.material.color.setRGB(...tint); }
+  group.add(far);
+}
+
+// parts too small, or too far inside the rest, to matter in a shadow
+const NO_SHADOW = /worn|bright|dark/;
+
+function fromAsset(src, farKey = null) {
   const g = new THREE.Group();
   const m = src.clone(true);
   m.rotation.y = -Math.PI / 2; // +X (barrel) -> +Z (forward)
-  m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  m.traverse((o) => { if (o.isMesh) { o.castShadow = !NO_SHADOW.test(o.name); o.receiveShadow = true; } });
   g.add(m);
+  if (farKey) addFar(g, m, farKey);
   return g;
 }
 
 export function buildRifle(T, { bayonet = false } = {}) {
   if (ASSETS.rifle) {
-    const g = fromAsset(ASSETS.rifle);
+    const g = fromAsset(ASSETS.rifle, 'rifle');
     if (bayonet) {
       const M = weaponMaterials(T);
       const P = new Parts();
@@ -135,7 +156,7 @@ export function buildRifle(T, { bayonet = false } = {}) {
 // Automatic rifle styled after the interwar Rkm wz.28 / BAR family.
 export function buildLMG(T) {
   if (ASSETS.lmg) {
-    const g = fromAsset(ASSETS.lmg);
+    const g = fromAsset(ASSETS.lmg, 'lmg');
     g.userData = {
       gripR: new THREE.Vector3(0, -0.1, 0.37), gripL: new THREE.Vector3(0, -0.035, 0.72),
       muzzle: new THREE.Vector3(0, 0.0, 1.1), type: 'lmg',
