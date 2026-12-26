@@ -362,10 +362,17 @@ export const ChapterThree = {
     await this.until(() => this.roadS() > SITES.camp - 90);
     this._lightCamp();
     let rest = false;
-    this.addInteract(fire.clone(), 'Rest by the fire', () => { rest = true; }, 3.2);
-    await this.until(() => rest && p.alive);
+    const seat = this.addInteract(fire.clone(), 'Rest by the fire', () => { rest = true; }, 3.2);
+    await this.until(() => (rest || this.roadS() > SITES.camp + 30) && p.alive);
     this.markerTarget = null;
     g.hud.setMarker(null);
+    if (!rest) { // walked on past the fire: the seal stays unbroken
+      seat.enabled = false;
+      this.choice3 = 'sealed';
+      this.bark('You', '(Not my war to read. Just get it there.)', COL.you, 3.0, 'youThought');
+      g.hud.setObjective('Take the plans to Hollin Ridge');
+      return 'sealed';
+    }
     let result = 'sealed';
     await this.cutscene(async () => {
       A.setMood('sad');

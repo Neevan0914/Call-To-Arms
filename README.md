@@ -49,7 +49,7 @@ Night falls under a sky of a great ringed planet and its moons.
 2. **The road.** Bandits loot a wagon by the roadside, and later spring an ambush in the
    rocky narrows. A Kharzan checkpoint with a machine gun blocks the road between them.
 3. **The camp.** At an abandoned campsite you rest by the fire, and you can **break the
-   seal** or leave it alone.
+   seal** or leave it alone. Walk on past the fire and the seal stays unbroken.
    - Read it, and you find *Operation Iron Tide*: the Kharzans will attack Hollin Ridge,
      the very base you're walking to. Then choose to **warn them** or **keep the secret
      and turn back**.
