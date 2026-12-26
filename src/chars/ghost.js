@@ -88,6 +88,7 @@ function shadowFace(h) {
     const out = mats.map((m) => {
       if (!done.has(m)) {
         const c = m.clone();
+        if (/^(skin|eyes|hair|brows|lashes|whiskers)$/.test(m.name)) { c.sheen = 0; c.specularIntensity = 0; c.envMapIntensity = 0; c.roughness = 1; } // nothing glints under there
         c.colorNode = materialColor.mul(vec4(vec3(k), 1));
         c.emissiveNode = RIM_COL.mul(rimTerm()).mul(mix(float(1), float(0.15), dark));
         done.set(m, c);
@@ -112,19 +113,22 @@ export function dressGhost(h) {
   cap.add(mesh(new THREE.BoxGeometry(0.032, 0.02, 0.006), M.brass, [0, 0.082, 0.124])); // a tarnished badge
   cap.add(mesh(new THREE.TorusGeometry(0.118, 0.005, 4, 22), M.leather, [0, 0.05, 0], [Math.PI / 2, 0, 0], [1, 1.08, 1])); // chin-strap band
   cap.rotation.x = 0.08; // pulled down at the front
+  if (h.model) { cap.scale.set(0.8, 0.95, 0.93); cap.position.set(0, 0.008, 0.012); }
   h.headgear.add(cap);
   // ---- the shroud: a ragged cape over the shoulders and back, open at the front ----
   // a lathe profile from hem to collar: it hugs the neck, rounds over the shoulders, then falls
   const prof = [[0.37, -0.5], [0.34, -0.28], [0.31, -0.05], [0.29, 0.1], [0.265, 0.19], [0.22, 0.26], [0.16, 0.31], [0.1, 0.335]]
     .map(([r, y]) => new THREE.Vector2(r, y));
-  const sg = new THREE.LatheGeometry(prof, 20, Math.PI - 1.75, 3.5);
+  const sg = h.model ? new THREE.LatheGeometry(prof, 26, Math.PI - 2.15, 4.3) : new THREE.LatheGeometry(prof, 20, Math.PI - 1.75, 3.5);
   const sp = sg.attributes.position;
   for (let i = 0; i < sp.count; i++) {
     const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
     const v = (y + 0.5) / 0.835; // 0 hem, 1 collar
     const fold = Math.sin(Math.atan2(x, z) * 7 + y * 4) * 0.014 * (1 - v);
     // flatten front-to-back to the torso, pull the front edges in over the collarbones
-    sp.setXYZ(i, x * (1 + fold), y, z * 0.68 - 0.03 + fold);
+    // (the people models are broader in the shoulder and deeper in the chest than the plain figure)
+    if (h.model) sp.setXYZ(i, x * (1.0 + fold) * (y > 0.15 ? 0.93 : 0.98), y - (y > 0.15 ? 0.05 : 0), z * 0.86 - 0.02 + fold);
+    else sp.setXYZ(i, x * (1 + fold), y, z * 0.68 - 0.03 + fold);
   }
   sg.computeVertexNormals();
   const shroud = mesh(sg, M.shroud);

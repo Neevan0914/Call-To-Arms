@@ -22,25 +22,13 @@ import { Player } from '../chars/player.js';
 import { Soldier } from '../chars/soldier.js';
 import { nextFrame, clamp } from '../core/utils.js';
 import { loadAssets, loadTextures } from '../core/assets.js';
-import { Humanoid, UNIFORMS, setAnimLibrary, animLibrary } from '../chars/humanoid.js';
+import { setAnimLibrary, animLibrary } from '../chars/humanoid.js';
 import { useMocapSlashes } from '../chars/swordplay.js';
-import { buildSoldierTemplate, materialFor } from '../chars/modelrig.js';
+import { People } from '../chars/modelrig.js';
 import { setWeaponAssets } from '../chars/weapons.js';
 
-// Which soldier model / tint / headgear each uniform uses.
 // Helmet tints per faction (multiplied into the helmet's paint).
 const HELMET_TINT = { flared: [0.62, 0.68, 0.74], crested: [0.6, 0.63, 0.46], deep: [0.85, 0.9, 0.75], brodie: [0.85, 0.9, 0.75] };
-
-const MODEL_MAP = {
-  player: { model: 'rifleman', tint: 'velmora', helmet: false },
-  velmora: { model: 'rifleman', tint: 'velmora', helmet: true },
-  velmoraOfficer: { model: 'gunner', tint: 'officer', helmet: false, helmetAsset: 'crested' },
-  velmoraQM: { model: 'rifleman', tint: 'velmora', helmet: false },
-  kharzan: { model: 'gunner', tint: 'kharzan', helmet: false, helmetAsset: 'flared' },
-  kharzanCoat: { model: 'gunner', tint: 'kharzanCoat', helmet: false, helmetAsset: 'flared' },
-  bandit: { model: 'rifleman', tint: 'bandit', helmet: false },
-  ghost: { model: 'gunner', tint: 'ghost', helmet: false },
-};
 
 const QUALITY = {
   high: { pr: 1.5, grass: 170000, meadow: 52000, shadow: 'high' },
@@ -161,16 +149,7 @@ export class Game {
     this.millpond = new Millpond(this);
 
     progress(0.72, 'Mustering soldiers…'); await nextFrame();
-    this.soldierTemplates = {};
-    for (const [k, lodK] of [['rifleman', 'riflemanLod'], ['gunner', 'gunnerLod']]) {
-      if (!this.assets[k]) continue;
-      try {
-        const H = new Humanoid(UNIFORMS.velmora, this.T, { seed: 0.5 });
-        const scenes = [this.assets[k], this.assets[lodK] || this.assets[k]];
-        this.soldierTemplates[k] = buildSoldierTemplate(scenes, H);
-      } catch (e) { console.warn('[assets] soldier rig failed', k, e); }
-      await nextFrame();
-    }
+    this.people = new People(this.assets, (kind) => this.helmetFor(kind));
     this.effects = new Effects(this.scene, this.T, this);
     this.effects.addFire(this.fort.campfire, 1);
     this.input = new Input(renderer.domElement);
@@ -301,15 +280,8 @@ export class Game {
     else { this.audio.ctx && this.audio.ctx.resume(); window.speechSynthesis && window.speechSynthesis.resume(); this.input.lock(); }
   }
 
-  // Model options for a uniform (null -> procedural soldier).
-  modelFor(uniform, { helmet = null } = {}) {
-    const m = MODEL_MAP[uniform];
-    const tpl = m && this.soldierTemplates && this.soldierTemplates[m.model];
-    if (!tpl) return null;
-    const hk = helmet || m.helmetAsset;
-    const helmetAsset = hk ? this.helmetFor(hk) : null;
-    return { template: tpl, showHelmet: m.helmet && !helmetAsset, helmetAsset, matFor: (part) => materialFor(tpl, part, m.tint) };
-  }
+  // The model for someone in a uniform (null -> procedural soldier).
+  modelFor(uniform, who = {}) { return this.people ? this.people.modelFor(uniform, who) : null; }
 
   // Tinted helmet model (cached per type).
   helmetFor(kind) {

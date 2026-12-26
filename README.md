@@ -215,7 +215,7 @@ clearing the browser's site data erases it. The `?skip=` shortcuts never read or
 
 ## 3D assets
 
-The game now uses real models for the soldiers, rifle, Rkm M28, sabre and scabbard, helmets,
+The game now uses real models for the people, rifle, Rkm M28, sabre and scabbard, helmets,
 the forest (pine, birch, oak, bushes, ferns, rocks), PBR ground textures and a painted sky panorama. The high-poly source files live in `assets-src/`, which is git-ignored
 because it's large. To rebuild the game-ready versions in `public/assets/`, run:
 
@@ -227,20 +227,33 @@ The building surfaces are made from noise, with no third-party source. To rebuil
 `python3 scripts/make-surfaces.py public/assets/textures` (needs numpy and Pillow).
 
 `process-assets.mjs`:
-- **Soldiers:** cuts them to about 25k triangles, plus a distant version of about 9k.
 - **Trees:** builds a near and a mid-distance version (the mid one thins leaf clusters
   and enlarges the ones it keeps), and repairs broken normals.
 - **Weapons:** cuts them to about 15k triangles.
 
 At runtime:
-- **Soldier rigging:** the models are static, so `src/chars/modelrig.js` skins each vertex
-  onto the game's animation skeleton. The skin weights respect each material (sleeves follow
-  the arms, puttees follow the legs) and blend smoothly at the joints.
-- **Factions:** the Velmorans use the rifleman model in olive. The Kharzan use the gunner
-  model (tall boots), tinted slate grey, with their own coal-scuttle helmet.
+- **People:** `src/chars/modelrig.js` picks a uniform, a head and headgear for each person.
+  Named characters always wear the same face, and the ranks draw from a pool of them.
+- **Animation:** `src/chars/humanoid.js` moves the body, closes the fingers round whatever is held,
+  and adds blinking, wandering eyes and a talking jaw.
 - **Distant trees:** pictures of each tree, rendered from 8 angles at load, shown on cards
   that turn to face you.
 - **Fallback:** if a file is missing, that object falls back to its procedural version.
+
+### People
+
+There are 14 heads, 5 uniforms and 3 hats, all skinned to one 38-bone skeleton (fingers, jaw, eyes and
+eyelids included), each with a thinner version for the distance. `scripts/people` builds them.
+The bodies, faces, skin and hair start from MakeHuman's base mesh, targets and proxies, which are CC0,
+as packaged in the npm package `ara3d-data` 1.4.0 (also CC0). The uniforms, gear and hats are made by
+the scripts. To rebuild (needs numpy, scipy and Pillow), unpack that package and run:
+
+```bash
+python3 scripts/people/build.py <ara3d-data>/assets/ /tmp/people
+node scripts/people/lod.mjs /tmp/people public/assets/characters
+```
+
+![Before and after](docs/graphics/people-line-up.jpg)
 
 ## Voices
 
