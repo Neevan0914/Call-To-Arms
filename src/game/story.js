@@ -6,7 +6,7 @@ import { ChapterTwo } from './chapter2.js';
 import { ChapterThree } from './chapter3.js';
 import { ChapterFour } from './chapter4.js';
 import { ChapterFive } from './chapter5.js';
-import { END_SCREENS, writeSave, restoreStats } from './save.js';
+import { ENDINGS, writeSave, restoreStats } from './save.js';
 
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', officer: '#e2c06e', enemy: '#e08a7a', qm: '#b7c9e0' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -40,18 +40,28 @@ export class Story {
     this.g.hud.saved(writeSave(beat, data, this.g.player));
   }
 
-  // A chapter is over: remember which way, and show its end screen.
+  // Name the ending just played, over black. The story runs straight on from there.
+  async endingCard(ending) {
+    const { title, sub } = ENDINGS[ending];
+    this.g.hud.titleCard(title, sub, 4.2);
+    await this.wait(4.8);
+  }
+
+  // The story is over: remember which way, and show the end screen.
   finish(screen) {
     this.save('end', { screen });
-    this.showEnd(END_SCREENS[screen]);
+    this.showEnd(ENDINGS[screen]);
   }
 
   // Pick the story up from a save. Beats of a chapter flow on into everything after them.
   async resume(s) {
     const { beat, data = {} } = s;
     restoreStats(this.g.player, s.stats);
-    if (beat === 'end' && data.screen === 'sealed') { await this.chapterFive('sealed'); return; } // saved when the held seal still stopped at an end screen
-    if (beat === 'end') { this.g.post.u.uFade.value = 1; this.clearChapterOne(); this.showEnd(END_SCREENS[data.screen]); return; }
+    if (beat === 'end') {
+      const e = ENDINGS[data.screen];
+      if (e.next) { await this.chapterFive(e.next); return; } // saved when this ending still stopped at an end screen
+      this.g.post.u.uFade.value = 1; this.clearChapterOne(); this.showEnd(e); return;
+    }
     if (CHAPTER_ONE.includes(beat)) { await this.chapterOne(beat); return; }
     if (beat === 'keep' || beat === 'keepwalk') { await this.chapterTwo(beat); return; }
     if (beat === 'road') { await this.chapterThree(); return; }
@@ -1017,22 +1027,9 @@ export class Story {
     p.h.root.visible = true;
   }
 
-  // `next`: the path into Chapter V ('warn' | 'sealed' | 'keep'); shows "Continue to Chapter V"
-  showEnd({ chapter = null, title = null, sub = null, retry = false, next = null } = {}) {
+  showEnd({ chapter = null, title = null, sub = null } = {}) {
     const g = this.g, p = g.player;
     const box = document.getElementById('endScreen');
-    const rb = document.getElementById('btnRetryChoice');
-    if (rb) {
-      rb.classList.toggle('hidden', !retry);
-      rb.onclick = () => { this.retryCamp().catch((e) => console.error(e)); };
-    }
-    const cb = document.getElementById('btnContinue');
-    if (cb) {
-      cb.classList.toggle('hidden', !next);
-      cb.onclick = () => { cb.onclick = null; this.continueToFive(next).catch((e) => console.error(e)); };
-    }
-    const tbc = box.querySelector('.tbc');
-    if (tbc) tbc.textContent = next ? (retry ? 'Or choose differently: warn Hollin Ridge and the story takes another road.' : '') : 'To be continued…';
     if (chapter) box.querySelector('.chapter').textContent = chapter;
     if (title) box.querySelector('.game-title').textContent = title;
     if (sub) box.querySelector('.end-sub').textContent = sub;

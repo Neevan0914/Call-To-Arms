@@ -95,7 +95,7 @@ export const ChapterFour = {
     this.save('walkhome');
     await this.walkHome();
     await this.homecoming();
-    this.finish('axe');
+    await this.chapterFive('warn');
   },
 
   // resume on the road west: facing Varek, or walking on after him
@@ -790,6 +790,7 @@ export const ChapterFour = {
       await this.wait(7);
       this.tween(u.uFade, 'value', 1, 3);
       await this.wait(3.2);
+      await this.endingCard('axe');
     }, { canSkip: true });
   },
 };

@@ -60,8 +60,7 @@ Night falls under a sky of a great ringed planet and its moons.
    - *Keep the secret:* you tell the General the plans were delivered, and you're there
      when word comes that Hollin Ridge has fallen.
 
-Start straight at Chapter III with `?skip=road`. Keeping the secret stops here, with
-a **Make a different choice** button that takes you back to the campfire.
+Every ending runs on without stopping. Start straight at Chapter III with `?skip=road`.
 
 ## Story (Chapter IV: *Iron and Ash*, after warning Hollin Ridge)
 
@@ -84,9 +83,8 @@ Start straight at Chapter IV with `?skip=hollin` (or `?skip=duel` for the road b
 
 ## Story (Chapter V: *The Ghost*)
 
-Every road leads here. If the seal held, the story runs straight on; after Hollin Ridge held,
-or after you kept the secret, the end screen offers **Continue to Chapter V**. Either way
-you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
+Every road leads here, without stopping: after Hollin Ridge held, after it burned with the
+sealed plans in a drawer, or after you kept the secret, you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
 with the path you took.
 
 1. **Water.** The well is choked with ash. Corporal Hale sends you to the millpond in the

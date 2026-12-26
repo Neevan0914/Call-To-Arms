@@ -217,7 +217,7 @@ export const ChapterThree = {
     if (i <= 0) {
       this.save('camp');
       choice = await this.restAtCamp();
-      if (choice === 'keep') { await this.endingKeep(); return; }
+      if (choice === 'keep') { await this.endingKeep(); await this.chapterFive('keep'); return; }
     }
     // ---------- 4. The checkpoint, 5. the narrows ----------
     if (i <= 1) { this.save('checkpoint', { choice }); await this.encounterCheckpoint(); }
@@ -243,22 +243,6 @@ export const ChapterThree = {
     p.weapons.sword.has = true;
     p.equip('rifle', true);
     return Math.atan2(-(ahead.x - start.x), -(ahead.z - start.z));
-  },
-
-  // "Make a different choice": back to the night road, just short of the campfire
-  async retryCamp() {
-    const g = this.g, u = g.post.u;
-    document.getElementById('endScreen').classList.add('hidden');
-    g.ended = false;
-    g.hud.show(true);
-    this.readPlans = false; this.choice3 = null;
-    const yaw = this._backOnRoad(SITES.camp - 40);
-    u.uFade.value = 0;
-    this.endCutscene({ yaw });
-    if (!g.input.locked) g.input.lock();
-    g.hud.setObjective('Take the plans to Hollin Ridge');
-    this.roadUpdate();
-    await this.chapterThreeFromCamp();
   },
 
   // resume a save made along the road, just past the last thing that was finished
@@ -607,8 +591,7 @@ export const ChapterThree = {
       this.tween(u.uFade, 'value', 1, 2.5);
       this.tween(A, 'muffle', 0.6, 2.5);
       await this.wait(2.8);
-      g.hud.titleCard('THE SEAL HELD', 'You delivered the plans. Nobody read them in time.', 4.2);
-      await this.wait(4.8);
+      await this.endingCard('sealed');
     }, { canSkip: true });
     // the story goes straight on: Chapter V
   },
@@ -722,8 +705,9 @@ export const ChapterThree = {
       await this.wait(1.6);
       this.tween(u.uFade, 'value', 1, 3);
       await this.wait(3.2);
+      await this.endingCard('keep');
     }, { canSkip: true });
-    this.finish('keep');
+    // the story goes straight on: Chapter V
   },
 
   hqShell(pos) {

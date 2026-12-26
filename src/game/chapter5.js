@@ -60,16 +60,6 @@ function buildCasing() {
 }
 
 export const ChapterFive = {
-  // ---------- dev entry (?skip=ghost[&path=sealed|keep|warn]) and the end-screen "Continue" ----------
-  async continueToFive(path) {
-    const g = this.g;
-    document.getElementById('endScreen').classList.add('hidden');
-    g.ended = false;
-    g.hud.show(true);
-    if (!g.input.locked) g.input.lock();
-    await this.chapterFive(path);
-  },
-
   // ---------- setup: the morning after, the Seventh's camp at the keep ----------
   setupCamp5(path) {
     const g = this.g, p = g.player, K = g.kfort, A = g.audio, u = g.post.u, S = K.spots;
