@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { POND } from './terrain.js';
+import { POND, KFORT } from './terrain.js';
 import { boxUV, Batcher, M } from './fort.js';
 import { bakedMeshes, boundsOf } from '../core/assets.js';
 import { mulberry32 } from '../core/noise.js';
@@ -183,5 +183,14 @@ export class Millpond {
       defeatGhost: at(5, 16), // the open bank north of the water, where it ends
       defeatPlayer: at(5, 11.4),
     };
+  }
+
+  // The mirror image costs a second drawing of the whole scene, even with the pond out of sight
+  // behind hills or walls (only the edges of the view are tested). So: nothing from far away, and
+  // no water while the keep's north wall stands between it and the camera.
+  cull(cp) {
+    const K = this.game.kfort, C = this.center;
+    this.group.visible = Math.hypot(cp.x - C.x, cp.z - C.z) < 300;
+    this.water.visible = !(cp.y < K.y0 + 6 && cp.z < K.center.z + KFORT.half - 2 && Math.abs(cp.x - K.center.x) < KFORT.half - 2);
   }
 }

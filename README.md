@@ -55,13 +55,13 @@ Night falls under a sky of a great ringed planet and its moons.
      and turn back**.
 4. **Three endings:**
    - *Sealed:* you deliver the plans, the Colonel files them for the morning… and the
-     guns open before dawn.
+     guns open before dawn. The story goes straight on to Chapter V.
    - *Warn:* you tell the Colonel; he reads it, rings the bell and mans the walls.
    - *Keep the secret:* you tell the General the plans were delivered, and you're there
      when word comes that Hollin Ridge has fallen.
 
-Start straight at Chapter III with `?skip=road`. The two endings that stop here have a
-**Make a different choice** button that takes you back to the campfire.
+Start straight at Chapter III with `?skip=road`. Keeping the secret stops here, with
+a **Make a different choice** button that takes you back to the campfire.
 
 ## Story (Chapter IV: *Iron and Ash*, after warning Hollin Ridge)
 
@@ -84,8 +84,8 @@ Start straight at Chapter IV with `?skip=hollin` (or `?skip=duel` for the road b
 
 ## Story (Chapter V: *The Ghost*)
 
-Every road leads here. After Hollin Ridge held, after it burned with the sealed plans in a
-drawer, or after you kept the secret, the end screen offers **Continue to Chapter V**, and
+Every road leads here. If the seal held, the story runs straight on; after Hollin Ridge held,
+or after you kept the secret, the end screen offers **Continue to Chapter V**. Either way
 you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
 with the path you took.
 
@@ -251,6 +251,7 @@ the scripts. To rebuild (needs numpy, scipy and Pillow), unpack that package and
 ```bash
 python3 scripts/people/build.py <ara3d-data>/assets/ /tmp/people
 node scripts/people/lod.mjs /tmp/people public/assets/characters
+node scripts/far-gear.mjs   # light rifles and helmets for soldiers past ~18 m
 ```
 
 ![Before and after](docs/graphics/people-line-up.jpg)

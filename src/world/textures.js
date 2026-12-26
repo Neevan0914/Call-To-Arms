@@ -410,13 +410,13 @@ export function makeVelmoranFlag() {
 export function makeKharzanFlag() {
   const w = 512, h = 320;
   const c = makeCanvas(w, h); const ctx = c.getContext('2d');
-  ctx.fillStyle = '#2a2d31'; ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#b4532a';
+  ctx.fillStyle = '#4a4e55'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#d2602c';
   ctx.fillRect(0, h * 0.1, w, h * 0.08); ctx.fillRect(0, h * 0.82, w, h * 0.08);
   ctx.beginPath(); ctx.arc(w / 2, h / 2, 70, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#16181a';
   ctx.beginPath(); ctx.arc(w / 2, h / 2, 52, 0, Math.PI * 2); ctx.fill();
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }

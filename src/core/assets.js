@@ -26,6 +26,7 @@ export const ASSET_FILES = {
   helmet_crested: 'assets/characters/helmet_crested.glb',
   helmet_deep: 'assets/characters/helmet_deep.glb',
   helmet_flared: 'assets/characters/helmet_flared.glb',
+  gear_far: 'assets/characters/gear_far.glb', // rifles and helmets at a distance (scripts/far-gear.mjs)
   bush_hazel: 'assets/nature/bush_hazel.glb',
   bush_berry: 'assets/nature/bush_berry.glb',
   fern_clump: 'assets/nature/fern_clump.glb',

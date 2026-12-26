@@ -14,6 +14,7 @@ import { rand, clamp, easeInOut } from '../core/utils.js';
 
 const COL = { you: '#e8d9a8', ally: '#9fc7a8', enemy: '#e08a7a', marshal: '#e0775f', general: '#d6bf7c', lt: '#a9cdb0' };
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const BOMB_FIRES = 9; // fires the raid leaves burning
 
 export const FOLDER = () => {
   const g = new THREE.Group();
@@ -70,25 +71,28 @@ export const ChapterTwo = {
 
   bombImpact(at) {
     const g = this.g, K = g.kfort, A = g.audio;
-    g.effects.explosion(at, 1.35);
+    g.effects.explosion(at, 2);
     A.explosion(at);
-    K.addCrater(at, rand(2.6, 3.6));
+    K.addCrater(at, rand(4.2, 5.6));
     const cell = this.kp(-14, 12);
     const dCell = at.distanceTo(cell);
     const k = clamp(1 - dCell / 45, 0, 1);
     K.shake(k * 1.2);
     if (k > 0.25) this.ceilingDust(k);
     const dCam = at.distanceTo(g.camera.position);
-    g.rig.addTrauma(Math.max(k * 0.7, clamp(1 - dCam / 60, 0, 1)));
+    g.rig.addTrauma(Math.max(k * 0.7, clamp(1 - dCam / 85, 0, 1)));
     for (const a of g.actors) {
       if (!a.alive || a.isPlayer || a.invulnerable) continue;
       const d = a.position.distanceTo(at);
-      if (d < 6.5) a.takeDamage(999, null, a.aimPoint(new THREE.Vector3()), a.position.clone().sub(at).normalize());
-      else if (d < 12 && a.knockback) a.knockback(a.position.clone().sub(at).setY(0).normalize(), 5);
+      if (d < 11) a.takeDamage(999, null, a.aimPoint(new THREE.Vector3()), a.position.clone().sub(at).normalize());
+      else if (d < 20) {
+        const dir = a.position.clone().sub(at).setY(0).normalize();
+        if (!a.takeDamage(130 * (1 - (d - 11) / 9), null, a.aimPoint(new THREE.Vector3()), dir)) a.knockback(dir, 8);
+      }
     }
-    // the first hits start fires
+    // every hit starts a fire, as long as there's something left to burn
     this._impacts = (this._impacts || 0) + 1;
-    if (this._impacts % 2 === 1) K.ignite(g.effects, 1);
+    if (K.lit < BOMB_FIRES) K.ignite(g.effects, 1);
   },
 
   // Fort Velmar's cast is gone: clear the world for the keep
@@ -385,11 +389,11 @@ export const ChapterTwo = {
     if (!g.raid && !this._impacts) this.startRaid({ quiet });
     if (g.raid) {
       // anything still falling lands quietly (the player is out cold)
-      for (const T of g.raid.targets) if (!T.dropped) { T.dropped = true; K.addCrater(T.p, 3); }
+      for (const T of g.raid.targets) if (!T.dropped) { T.dropped = true; K.addCrater(T.p, 5); }
       g.raid.dispose(); g.raid = null;
       g.audio.setMood('tension');
     }
-    K.ignite(g.effects, 5);
+    K.ignite(g.effects, Math.max(0, BOMB_FIRES - K.lit));
     for (const s of this.keepGarrison) if (s.alive) s.die(null, null);
     M.position.copy(K.spots.marshalNear); M.route = [];
     Object.assign(M.h.a, { kneel: 1, slump: 0.6 });
@@ -451,7 +455,7 @@ export const ChapterTwo = {
       gd.lookAt = c.clone().add(V(0, 1.0, 0));
       for (const k of grp) { k.faceYaw = Math.atan2(gd.position.x - k.position.x, gd.position.z - k.position.z); k.lookAt = this.headOf(gd); }
     }
-    let lit = 5, fireT = 2.5, barkT = 3, doneA = false, doneB = false;
+    let lit = K.lit, fireT = 2.5, barkT = 3, doneA = false, doneB = false;
     const t0 = g.time;
     const barks = [
       () => this.bark('Velmoran Raider', 'Burn it! Burn all of it!', COL.ally, 2.6, 'soldier', 'shout'),
