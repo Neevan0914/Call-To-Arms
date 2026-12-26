@@ -1,12 +1,12 @@
 # Asset checklist (what to send for the realism upgrade)
 
-**Already in the game:** soldiers (rifleman, gunner), rifle, Rkm M28, sabre and scabbard,
+**Already in the game:** people (14 heads, 5 uniforms, 3 hats, rigged with fingers and faces; built by `scripts/people`
+from CC0 MakeHuman data, see README), rifle, Rkm M28, sabre and scabbard,
 four helmets (flared for the Kharzan, crested for the captain, deep for the sergeant, brodie for
 the sentries), pine, birch, oak, two bushes, two ferns, three rocks, six PBR ground sets, six generated
 building surfaces (planks, log walls, masonry, shingles, sandbags, bark) and the sky (rendered as a golden-hour "morning" variant to match the game's sun).
 
-**Still welcome:** rigged soldiers with real animations (the game rigs the static ones itself),
-an officer's peaked cap, crates, barrels, sandbags and fort buildings.
+**Still welcome:** crates, barrels, sandbags and fort buildings.
 
 The game runs today on procedural stand-ins, so nothing below is required.
 Each asset you send replaces one stand-in. Put the files in `public/assets/`,

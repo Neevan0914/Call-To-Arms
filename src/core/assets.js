@@ -5,14 +5,18 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 // Loads the game's glTF assets. Every asset is optional: if a file is missing or fails
 // to load, the game falls back to its procedural stand-in for that object.
 // In the single-file build the GLBs are embedded as data URIs in window.__CTA_ASSETS.
+// People: uniforms, heads and hats, built by scripts/people (see README).
+const PEOPLE = [
+  ...['velmora', 'kharzan', 'coat', 'officer', 'plain'].map((k) => `uniform_${k}`),
+  ...['player', 'morrow', 'ashby', 'halvek', 'dravek', 'varek', 'dell', 'hale', 'a', 'b', 'c', 'd', 'e', 'f'].map((k) => `head_${k}`),
+  ...['peaked', 'side', 'flat'].map((k) => `hat_${k}`),
+];
+
 export const ASSET_FILES = {
+  ...Object.fromEntries(PEOPLE.map((k) => [k, `assets/characters/${k}.glb`])),
   pine: 'assets/nature/tree_pine.glb',
   birch: 'assets/nature/tree_birch.glb',
   oak: 'assets/nature/tree_oak.glb',
-  rifleman: 'assets/characters/soldier_rifleman.glb',
-  riflemanLod: 'assets/characters/soldier_rifleman_lod1.glb',
-  gunner: 'assets/characters/soldier_gunner.glb',
-  gunnerLod: 'assets/characters/soldier_gunner_lod1.glb',
   rifle: 'assets/weapons/rifle.glb',
   lmg: 'assets/weapons/lmg_wz28.glb',
   sabre: 'assets/weapons/sabre.glb',
@@ -104,7 +108,7 @@ export function bakedMeshes(root, filter = null) {
     if (filter && !filter(o)) return;
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
-    list.push({ name: o.name, geometry: g, material: o.material });
+    list.push({ name: o.name, geometry: g, material: o.material, userData: o.userData });
   });
   return list;
 }

@@ -1,6 +1,6 @@
 // Turns the high-poly source models in assets-src/ into game-ready assets in public/assets/.
 //   node scripts/process-assets.mjs
-// - Soldiers: welded + decimated to two LODs (they are rigged at runtime, see chars/modelrig.js).
+// (The people are built separately, by scripts/people.)
 // - Trees: three LODs. Bark is decimated; foliage is thinned by dropping whole leaf/needle
 //   clusters (and enlarging the survivors) so the canopy keeps its shape at distance.
 // - Weapons: decimated.
@@ -129,7 +129,7 @@ async function tree(name, lods) {
 }
 
 // Attach the texture pack's extra maps (model_textures/<model>/<material>_albedo|normal.jpg)
-// to materials that don't carry them yet (the soldiers' fabric normals, skin, leather, boots).
+// to materials that don't carry them yet .
 function attachTextures(doc, model) {
   const dir = `${SRC}/model_textures/${model}`;
   if (!existsSync(dir)) return [];
@@ -163,13 +163,6 @@ async function simple(name, dir, ratio, error, outName = name) {
 const only = process.argv[2];
 const run = (k) => !only || only === k;
 
-if (run('soldiers')) {
-  for (const s of ['soldier_rifleman', 'soldier_gunner']) {
-    if (!existsSync(`${SRC}/${s}.glb`)) continue;
-    await simple(s, 'characters', 0.085, 0.0015, s);
-    await simple(s, 'characters', 0.022, 0.006, `${s}_lod1`);
-  }
-}
 if (run('weapons')) {
   if (existsSync(`${SRC}/rifle.glb`)) await simple('rifle', 'weapons', 0.16, 0.0004);
   if (existsSync(`${SRC}/lmg_wz28.glb`)) await simple('lmg_wz28', 'weapons', 0.16, 0.0004);

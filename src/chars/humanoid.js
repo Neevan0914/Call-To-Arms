@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BIND, KNUCKLES } from './skeleton.js';
 import { clamp, lerp, damp, smoothstep, easeInOut } from '../core/utils.js';
 
-// Skeleton proportions (fitted to the soldier models: shoulders 1.40 m, wrists 0.89 m, hips 0.87 m).
-export const HIP_Y = 0.92, THIGH = 0.40, SHIN = 0.39, UPPER = 0.285, FORE = 0.235;
-const SH_L = new THREE.Vector3(0.185, 0.125, -0.01);
-const SH_R = new THREE.Vector3(-0.185, 0.125, -0.01);
-// Arm direction of the models' relaxed A-pose (bind pose), left side.
-const BIND_ARM_L = new THREE.Vector3(0.204, -0.978, 0.04).normalize();
-const BIND_ARM_R = new THREE.Vector3(-0.204, -0.978, 0.04).normalize();
+// Skeleton proportions, fitted to the people models (skeleton.js holds their joints).
+const at = (n) => new THREE.Vector3(...BIND[n]);
+export const HIP_Y = BIND.hips[1], THIGH = BIND.thL[1] - BIND.knL[1], SHIN = BIND.knL[1] - BIND.ftL[1];
+export const UPPER = at('shL').distanceTo(at('elL')), FORE = at('elL').distanceTo(at('handL'));
+const SH_L = at('shL').sub(at('chest')), SH_R = at('shR').sub(at('chest'));
 export const BONE_NAMES = ['hips', 'spine', 'chest', 'neck', 'head', 'shL', 'elL', 'handL', 'shR', 'elR', 'handR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR'];
 
 // ---- motion-captured animation (Mixamo, retargeted offline: devtools/anim-convert.html) ----
@@ -108,7 +107,9 @@ function sharedMaterials(T) {
 function shade(hex, k) { return new THREE.Color(hex).multiplyScalar(k); }
 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4();
-const DOWN = new THREE.Vector3(0, -1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
+const _q2 = new THREE.Quaternion();
+let BIND_INVERSES = null;
 
 export class Humanoid {
   constructor(cfg, T, { seed = Math.random(), skin = null, model = null } = {}) {
@@ -125,25 +126,20 @@ export class Humanoid {
     this.root = new THREE.Group();
     this.body = G(this.root);
     this.hips = G(this.body, 0, HIP_Y, 0);
-    this.spine = G(this.hips, 0, 0.12, 0);
-    this.chest = G(this.spine, 0, 0.235, 0);
-    this.neck = G(this.chest, 0, 0.205, 0);
-    this.head = G(this.neck, 0, 0.16, 0.0);
+    this.spine = G(this.hips, 0, BIND.spine[1] - HIP_Y, 0);
+    this.chest = G(this.spine, 0, BIND.chest[1] - BIND.spine[1], 0);
+    this.neck = G(this.chest, 0, BIND.neck[1] - BIND.chest[1], 0);
+    this.head = G(this.neck, 0, BIND.head[1] - BIND.neck[1], BIND.head[2]);
     this.headgear = G(this.head);
     this.shL = G(this.chest, SH_L.x, SH_L.y, SH_L.z); this.elL = G(this.shL, 0, -UPPER, 0); this.handL = G(this.elL, 0, -FORE, 0);
     this.shR = G(this.chest, SH_R.x, SH_R.y, SH_R.z); this.elR = G(this.shR, 0, -UPPER, 0); this.handR = G(this.elR, 0, -FORE, 0);
-    this.thL = G(this.hips, 0.095, -0.05, 0); this.knL = G(this.thL, 0, -THIGH, 0); this.ftL = G(this.knL, 0, -SHIN, 0);
-    this.thR = G(this.hips, -0.095, -0.05, 0); this.knR = G(this.thR, 0, -THIGH, 0); this.ftR = G(this.knR, 0, -SHIN, 0);
+    this.thL = G(this.hips, BIND.thL[0], -0.05, 0); this.knL = G(this.thL, 0, -THIGH, 0); this.ftL = G(this.knL, 0, -SHIN, 0);
+    this.thR = G(this.hips, BIND.thR[0], -0.05, 0); this.knR = G(this.thR, 0, -THIGH, 0); this.ftR = G(this.knR, 0, -SHIN, 0);
     this.mount = G(this.chest);
     this.backMount = G(this.chest, 0, 0.03, -0.17);
     this.hipMount = G(this.hips, 0.19, -0.02, 0.02);
 
     this.bones = BONE_NAMES.map((n) => this[n]);
-    if (model) {
-      // models' heads are a touch larger than the procedural one; fit headgear to them
-      this.headgear.position.set(0, 0.0, 0.006);
-      this.headgear.scale.set(0.9, 0.92, 0.95);
-    }
     this._build();
     if (model) this._attachModel(model);
 
@@ -157,6 +153,7 @@ export class Humanoid {
     this.t = Math.random() * 10;
     this.weaponModel = null;
     this._v1 = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._v3 = new THREE.Vector3(); this._v4 = new THREE.Vector3();
+    this._pR = new THREE.Vector3(); this._pL = new THREE.Vector3(); this._dR = new THREE.Vector3(); this._dL = new THREE.Vector3();
     this._gR = new THREE.Vector3(); this._gL = new THREE.Vector3();
     this._lookYaw = 0; this._lookPitch = 0;
     this._pA = BONE_NAMES.map(() => new THREE.Quaternion()); this._pB = BONE_NAMES.map(() => new THREE.Quaternion());
@@ -215,11 +212,10 @@ export class Humanoid {
       add(this.head, hair, c.hair ?? 0x2a1c12, [0, 0.006, -0.008], [-0.25, 0, 0], [0.97, 1.0, 1.04], 'skin');
     }
     if (c.bandage) {
-      add(HG, Cyl(0.113, 0.11, 0.035, 18, true), 0xd8cfb8, [0, 0.045, -0.004], [-0.22, 0, 0.12], [0.97, 1, 1.04]);
-      add(HG, S(0.02, 6, 4), 0x7a2a20, [0.045, 0.06, 0.095], [0, 0, 0], [1.3, 0.8, 0.4]);
+      add(HG, Cyl(0.113, 0.11, 0.035, 18, true), M ? 0xb5aa92 : 0xd8cfb8, M ? [0, 0.05, 0.012] : [0, 0.045, -0.004], [-0.22, 0, M ? 0.06 : 0.12], M ? [0.75, 0.95, 0.985] : [0.97, 1, 1.04]);
+      add(HG, S(0.02, 6, 4), M ? 0x5a1d16 : 0x7a2a20, M ? [0.036, 0.066, 0.104] : [0.045, 0.06, 0.095], M ? [-0.2, 0.35, 0.3] : [0, 0, 0], M ? [1.0, 0.55, 0.16] : [1.3, 0.8, 0.4]);
     }
-    const assetHelmet = !!(M && M.helmetAsset);
-    if (c.helmet === 'kharzan' && !assetHelmet) {
+    if (c.helmet === 'kharzan' && !M) {
       const prof = [[0.0, 0.135], [0.05, 0.131], [0.09, 0.112], [0.118, 0.072], [0.129, 0.025], [0.132, -0.01], [0.148, -0.045], [0.163, -0.07], [0.166, -0.077]].map((p) => new THREE.Vector2(p[0], p[1]));
       add(HG, new THREE.LatheGeometry(prof, 20), c.helmetColor, [0, 0.055, -0.012], [0, 0, 0], [1, 1, 1.06], 'metal');
       add(HG, Box(0.012, 0.022, 0.17), dark(new THREE.Color(c.helmetColor), 0.9), [0, 0.19, -0.012], [0, 0, 0], [1, 1, 1], 'metal');
@@ -231,12 +227,12 @@ export class Humanoid {
       add(HG, Box(0.022, 0.03, 0.2), dark(new THREE.Color(c.helmetColor), 0.92), [0, 0.18, -0.006], [0.06, 0, 0], [1, 1, 1], 'metal');
       add(HG, Box(0.03, 0.03, 0.006), c.brass, [0, 0.1, 0.118], [0.3, 0, 0], [1, 1, 1], 'metal');
       add(HG, Box(0.01, 0.07, 0.008), 0x3a2618, [0.075, -0.04, 0.065], [0.0, 0, 0.3], [1, 1, 1]);
-    } else if (c.helmet === 'cap' && !assetHelmet) {
+    } else if (c.helmet === 'cap' && !M) {
       add(HG, Cyl(0.132, 0.112, 0.06, 18), c.capColor, [0, 0.105, -0.006], [-0.08, 0, 0], [1.08, 1, 1.15]);
       add(HG, Cyl(0.113, 0.113, 0.035, 18), c.band, [0, 0.07, 0.0], [-0.08, 0, 0], [1, 1, 1.05]);
       add(HG, new THREE.CylinderGeometry(0.115, 0.115, 0.008, 16, 1, false, -Math.PI / 2, Math.PI), 0x111111, [0, 0.055, 0.02], [0.32, 0, 0], [1, 1, 0.75], 'metal');
       add(HG, Box(0.03, 0.034, 0.008), c.brass, [0, 0.105, 0.125], [-0.1, 0, 0], [1, 1, 1], 'metal');
-    } else if (c.helmet === 'sidecap') {
+    } else if (c.helmet === 'sidecap' && !M) {
       add(HG, Box(0.1, 0.065, 0.23), c.capColor, [0, 0.105, 0], [0, 0, 0.18], [1, 1, 1]);
       add(HG, Box(0.02, 0.02, 0.006), c.brass, [0.03, 0.105, 0.116], [0, 0, 0], [1, 1, 1], 'metal');
     }
@@ -324,44 +320,156 @@ export class Humanoid {
     }
   }
 
-  // Bind pose of the soldier models (relaxed A-pose) used for auto-rigging.
+  // The people models' bind pose: arms held away from the body, elbows bent.
   setBindPose() {
     for (const b of this.bones) b.rotation.set(0, 0, 0);
     this.body.rotation.set(0, 0, 0);
     this.body.position.set(0, 0, 0);
     this.hips.position.y = HIP_Y;
-    this.shL.quaternion.setFromUnitVectors(DOWN, BIND_ARM_L);
-    this.shR.quaternion.setFromUnitVectors(DOWN, BIND_ARM_R);
+    for (const s of ['L', 'R']) {
+      const sh = this['sh' + s], el = this['el' + s];
+      sh.quaternion.setFromUnitVectors(DOWN, at('el' + s).sub(at('sh' + s)).normalize());
+      el.quaternion.setFromUnitVectors(DOWN, at('hand' + s).sub(at('el' + s)).normalize().applyQuaternion(_q.copy(sh.quaternion).invert()));
+    }
   }
 
   _attachModel(model) {
-    const { template, matFor, showHelmet } = model;
-    this.skeleton = new THREE.Skeleton(this.bones, template.boneInverses);
+    this._addFineBones();
+    const names = Object.keys(BIND), bones = names.map((n) => this[n] || this.fine[n]);
+    if (!BIND_INVERSES) {
+      this.setBindPose();
+      this.root.updateMatrixWorld(true);
+      BIND_INVERSES = bones.map((b) => b.matrixWorld.clone().invert());
+      for (const b of this.bones) b.rotation.set(0, 0, 0);
+    }
+    this.skeleton = new THREE.Skeleton(bones, BIND_INVERSES);
     const ident = new THREE.Matrix4();
     const sphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.7);
-    this.lodMeshes = template.lods.map((parts, li) => parts
-      .filter((p) => p.key !== 'helmet' || showHelmet)
-      .map((p) => {
-        const m = new THREE.SkinnedMesh(p.geometry, matFor(p));
-        m.bind(this.skeleton, ident);
-        m.boundingSphere = sphere;
-        m.castShadow = true; m.receiveShadow = true;
-        m.userData.sharedGeometry = true;
-        m.visible = li === 0;
-        this.root.add(m);
-        return m;
-      }));
+    this.lodMeshes = model.lods.map((parts, li) => parts.map((p) => {
+      const m = new THREE.SkinnedMesh(p.geometry, p.material);
+      m.name = p.name;
+      m.bind(this.skeleton, ident);
+      m.boundingSphere = sphere;
+      m.castShadow = p.castShadow; m.receiveShadow = true;
+      m.userData.sharedGeometry = true;
+      m.visible = li === 0;
+      this.root.add(m);
+      return m;
+    }));
     this.lod = 0;
     this.meshes.push(...this.lodMeshes.flat());
-    if (model.helmetAsset) {
-      // asset helmets: origin = centre of the liner band (where the head goes), +Z front
-      const hm = model.helmetAsset.clone(true);
-      hm.position.set(0, 0.052, -0.012);
-      hm.rotation.x = -0.06;
-      hm.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      this.head.add(hm);
-      this.helmetMesh = hm;
+    if (model.headgear) {
+      model.headgear.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      this.head.add(model.headgear);
+      this.helmetMesh = model.headgear;
     }
+  }
+
+  // Fingers, jaw, eyes and eyelids: bones only the people models have. They're driven by _life().
+  _addFineBones() {
+    this.fine = {};
+    const add = (n, parent, from, q = null) => {
+      const b = new THREE.Bone();
+      b.position.copy(at(n)).sub(at(from));
+      if (q) b.position.applyQuaternion(q);
+      parent.add(b);
+      return (this.fine[n] = b);
+    };
+    for (const n of ['jaw', 'eyeL', 'eyeR', 'lidL', 'lidR']) add(n, this.head, 'head');
+    this.hands = {};
+    for (const s of ['L', 'R']) {
+      const inv = new THREE.Quaternion().setFromUnitVectors(DOWN, at('el' + s).sub(at('sh' + s)).normalize());
+      const fore = at('hand' + s).sub(at('el' + s)).normalize();
+      inv.multiply(new THREE.Quaternion().setFromUnitVectors(DOWN, fore.clone().applyQuaternion(inv.clone().invert()))).invert();
+      const hand = this['hand' + s];
+      for (const f of ['ix', 'fg']) { add(f + 'A' + s, hand, 'hand' + s, inv); add(f + 'B' + s, this.fine[f + 'A' + s], f + 'A' + s, inv); add(f + 'C' + s, this.fine[f + 'B' + s], f + 'B' + s, inv); }
+      add('tbA' + s, hand, 'hand' + s, inv); add('tbB' + s, this.fine['tbA' + s], 'tbA' + s, inv);
+      // directions in the hand's own frame: across the knuckles, out of the palm, and each hinge
+      const k = new THREE.Vector3(...KNUCKLES[s]);
+      const palm = new THREE.Vector3().crossVectors(k, fore);
+      if (palm.y > 0) palm.negate(); // palms face the ground in the bind pose
+      k.applyQuaternion(inv); palm.applyQuaternion(inv);
+      palm.y = 0; palm.normalize();
+      const curl = new THREE.Vector3().crossVectors(DOWN, palm).normalize();
+      const thumb = this.fine['tbB' + s].position.clone().normalize();
+      this.hands[s] = { palm, curl, thumb: new THREE.Vector3().crossVectors(thumb, palm.clone().addScaledVector(k, -0.9).normalize()).normalize(), grip: 0, index: 0, thumbK: 0,
+        want: new THREE.Quaternion(), now: new THREE.Quaternion(), posed: false,
+        rest: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(palm, DOWN), palm, DOWN)).invert() };
+    }
+    this.blinkT = 1 + Math.random() * 3;
+    this._eye = { x: 0, y: 0, tx: 0, ty: 0, t: 0 };
+    this._jaw = 0;
+  }
+
+  // Aim a hand: palm towards `palm`, fingers along `fingers` (chest space), as far as a wrist bends.
+  _aimHand(s, palm, fingers, bend = 1.0) {
+    const H = this.hands && this.hands[s];
+    if (!H) return;
+    const inv = _q.copy(this['sh' + s].quaternion).multiply(this['el' + s].quaternion).invert();
+    const f = this._v1.copy(fingers).applyQuaternion(inv).normalize(), n = this._v2.copy(palm).applyQuaternion(inv);
+    n.addScaledVector(f, -n.dot(f)).normalize();
+    const B = this._hB4 || (this._hB4 = new THREE.Matrix4());
+    B.makeBasis(this._v3.crossVectors(n, f), n, f);
+    const q = H.want.setFromRotationMatrix(B).multiply(H.rest);
+    // split into a turn of the forearm and a bend of the wrist, and limit both
+    const tw = _q2.set(0, q.y, 0, q.w);
+    if (tw.lengthSq() < 1e-6) tw.identity(); else tw.normalize();
+    q.multiply(_q.copy(tw).invert());
+    if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    const a = 2 * Math.acos(Math.min(1, q.w));
+    if (a > bend) q.slerp(_q.identity(), 1 - bend / a);
+    let t = 2 * Math.atan2(tw.y, tw.w);
+    t = clamp(Math.atan2(Math.sin(t), Math.cos(t)), -2.1, 2.1);
+    q.multiply(_q.setFromAxisAngle(UP, t));
+    H.posed = true;
+  }
+
+  // Small signs of life: fingers that close on what they hold, blinking, wandering eyes, a talking jaw.
+  _life(dt) {
+    if (!this.fine || this.lod) return;
+    const a = this.a, F = this.fine, w = a.weapon, dead = a.dead, now = this.t;
+    const gun = w === 'rifle' || w === 'lmg';
+    for (const s of ['L', 'R']) {
+      const H = this.hands[s], R = s === 'R', holds = !dead && (gun || (w === 'sword' && R));
+      let grip = holds ? (w === 'sword' ? 1.15 : R ? 1.0 : 0.82) : 0.34 + Math.sin(now * 0.7 + (R ? 2 : 0)) * 0.03;
+      let index = holds ? (gun && R ? (a.recoil > 0 ? 0.95 : 0.55 + 0.2 * a.aim) : grip) : grip * 0.75;
+      if (this.gripping && this.gripping[s] && !holds) { grip = 0.85; index = 0.8; }
+      if (a.handsUp > 0.5 || a.wave > 0.5 || (a.salute > 0.5 && R)) { grip = 0.08; index = 0.05; }
+      const k = 1 - Math.exp(-12 * dt);
+      H.grip += (grip - H.grip) * k; H.index += (index - H.index) * k;
+      H.thumbK += ((holds ? 0.75 : 0.2) - H.thumbK) * k;
+      if (!holds && !dead && !H.posed) {
+        // an empty hand hangs with its palm to the thigh, and shows it when raised or offered
+        const side = R ? 1 : -1, d = this._dR, f = this._dL.set(0, -1, 0).applyQuaternion(_q.copy(this['sh' + s].quaternion).multiply(this['el' + s].quaternion));
+        if (a.handsUp > 0.5 || (R && a.wave > 0.5)) d.set(0, 0.2, 1);
+        else if (a.offer > 0.4) d.set(-side * 0.3, 1, 0);
+        else if (a.talk > 0) d.set(side, 0.55, 0);
+        else d.set(side, 0, -0.45);
+        this._aimHand(s, d, f);
+      }
+      if (H.posed) { H.now.slerp(H.want, k); this['hand' + s].quaternion.copy(H.now); } else H.now.slerp(_q.identity(), k);
+      H.posed = false;
+      const bend = (n, x) => F[n + s].quaternion.setFromAxisAngle(H.curl, x);
+      bend('ixA', H.index * 0.9); bend('ixB', H.index * 1.25); bend('ixC', H.index * 0.75);
+      bend('fgA', H.grip * 0.95); bend('fgB', H.grip * 1.3); bend('fgC', H.grip * 0.8);
+      F['tbA' + s].quaternion.setFromAxisAngle(H.thumb, H.thumbK * 0.45); F['tbB' + s].quaternion.setFromAxisAngle(H.thumb, H.thumbK * 0.7);
+    }
+    // eyelids
+    this.blinkT -= dt;
+    if (this.blinkT < -0.16) this.blinkT = 1.6 + Math.random() * 4;
+    const lid = dead ? 0.55 : a.getup >= 0 && a.getup < 0.12 ? 1 : this.blinkT < 0 ? Math.sin((-this.blinkT / 0.16) * Math.PI) : 0;
+    F.lidL.rotation.x = F.lidR.rotation.x = lid * 0.62;
+    // eyes: small jumps, leading the head towards whatever holds their attention
+    const e = this._eye;
+    e.t -= dt;
+    if (e.t <= 0) { e.t = 0.4 + Math.random() * 1.8; const r = a.lookTarget || a.aim > 0.5 ? 0.05 : 0.17; e.tx = (Math.random() - 0.5) * 2 * r; e.ty = (Math.random() - 0.5) * r; }
+    const ek = 1 - Math.exp(-30 * dt);
+    e.x += ((dead ? 0 : e.tx) - e.x) * ek; e.y += ((dead ? -0.12 : e.ty) - e.y) * ek;
+    F.eyeL.rotation.set(e.y, e.x, 0); F.eyeR.rotation.set(e.y, e.x, 0);
+    // jaw: syllables while talking, slack in death
+    const talk = a.talk > 0 ? Math.max(0, Math.sin(now * 17) * 0.55 + Math.sin(now * 11.3) * 0.45) * (0.65 + 0.35 * Math.sin(now * 2.7)) : 0;
+    this._jaw += ((dead ? 0.45 : talk) - this._jaw) * (1 - Math.exp(-22 * dt));
+    F.jaw.rotation.x = this._jaw * 0.2;
   }
 
   setLod(i) {
@@ -370,13 +478,10 @@ export class Humanoid {
     this.lodMeshes.forEach((list, k) => list.forEach((m) => { m.visible = k === i; }));
   }
 
-  // models' hands extend past the wrist bone: aim the palm (not the wrist) at a grip
-  _palm(target, S) {
-    if (!this.model) return target;
-    const d = this._v4.subVectors(S, target);
-    const l = d.length();
-    if (l > 1e-4) target.addScaledVector(d, 0.075 / l);
-    return target;
+  // Move a grip point to where the wrist has to be: the held thing lies `thick` off the palm,
+  // which is a hand's length on from the wrist.
+  _wrist(target, palm, fingers, thick) {
+    return this.model ? target.addScaledVector(palm, -thick).addScaledVector(fingers, -0.082) : target;
   }
 
   setWeaponModel(model) {
@@ -433,6 +538,14 @@ export class Humanoid {
     el.rotation.set(-bend - Math.max(0, swing) * 0.4, 0, 0);
   }
 
+  // Hands clasped (or tied) at the small of the back.
+  _handsBehind() {
+    this._ik(this.shL, this.elL, SH_L, this._gL.set(0.075, -0.3, -0.2), this._v3.set(0.7, -0.2, -0.5).add(SH_L));
+    this._ik(this.shR, this.elR, SH_R, this._gR.set(-0.075, -0.27, -0.225), this._v3.set(-0.7, -0.2, -0.5).add(SH_R));
+    this._aimHand('L', this._pL.set(0, 0, -1), this._dL.set(-0.8, -0.6, 0));
+    this._aimHand('R', this._pR.set(0, 0, -1), this._dR.set(0.8, -0.6, 0));
+  }
+
   _setMount(px, py, pz, rx, ry, rz) {
     this.mount.position.set(px, py, pz);
     this.mount.rotation.set(rx, ry, rz);
@@ -441,7 +554,9 @@ export class Humanoid {
   // `extraPose(dt, humanoid)`, if set, runs after the full pose each frame: a hook for
   // character-specific layers (the Ghost's gestures and stances) that leaves everyone else alone.
   update(dt) {
+    this.handL.quaternion.identity(); this.handR.quaternion.identity();
     this._update(dt);
+    this._life(dt);
     if (this.extraPose) this.extraPose(dt, this);
   }
 
@@ -595,8 +710,9 @@ export class Humanoid {
       const aim = a.aim;
       const heavy = w === 'lmg';
       // low ready -> shouldered
-      let px = lerp(-0.07, -0.1, aim), py = lerp(-0.12, 0.09, aim), pz = lerp(0.12, 0.02, aim);
-      let rx = lerp(0.55, 0.0, aim), ry = lerp(0.45, 0.04, aim), rz = lerp(0.15, 0, aim);
+      const M = !!this.model;
+      let px = lerp(M ? -0.12 : -0.07, -0.1, aim), py = lerp(M ? -0.03 : -0.12, M ? 0.15 : 0.09, aim), pz = lerp(M ? 0.03 : 0.12, M ? -0.03 : 0.02, aim);
+      let rx = lerp(M ? 0.5 : 0.55, 0.0, aim), ry = lerp(0.45, 0.04, aim), rz = lerp(0.15, 0, aim);
       if (heavy) { py -= 0.03 * (1 - aim); px += 0.02; }
       // walking bob
       py += Math.sin(ph * 2) * 0.012 * wk;
@@ -618,6 +734,15 @@ export class Humanoid {
         rx += reloadK * 0.45; ry += reloadK * 0.4; py -= reloadK * 0.05; rz -= reloadK * 0.5;
       }
       this._setMount(px, py, pz, rx, ry, rz);
+      if (this.model) {
+        // stand side-on to the rifle: the chest turns, the weapon and the head don't
+        const q = _q.setFromAxisAngle(UP, lerp(0.22, 0.52, aim));
+        this.mount.position.applyQuaternion(q); this.mount.quaternion.premultiply(q);
+        this.neck.quaternion.premultiply(q);
+        this.chest.quaternion.multiply(q.invert());
+        // cheek down to the stock
+        this.neck.rotateX(0.12 * aim); this.head.rotateX(0.1 * aim); this.head.rotateZ(0.13 * aim);
+      }
       this.mount.updateMatrix();
       const ud = this.weaponModel.userData;
       this._gR.copy(ud.gripR).applyMatrix4(this.mount.matrix);
@@ -628,9 +753,20 @@ export class Humanoid {
         this._gL.lerp(mag, reloadK);
         this._gL.y -= reloadK * Math.max(0, Math.sin(a.reload * Math.PI * 4)) * 0.06;
       }
-      this._palm(this._gR, SH_R); this._palm(this._gL, SH_L);
-      this._ik(this.shR, this.elR, SH_R, this._gR, this._v3.set(-0.6, -0.35, -0.2).add(SH_R));
+      // right palm on the side of the stock with the fingers wrapped down and round it; left palm
+      // under the fore-end, fingers across it
+      const M4 = this.mount.matrix;
+      const pR = this._pR.set(0.95, 0.25, 0).transformDirection(M4), fR = this._dR.set(0.12, -0.6, 0.78).transformDirection(M4);
+      const pL = this._pL.set(-0.25, 0.97, 0).transformDirection(M4), fL = this._dL.set(-0.62, 0, 0.78).transformDirection(M4);
+      this._wrist(this._gR, pR, fR, 0.018); this._wrist(this._gL, pL, fL, 0.032);
+      if (this.model && !reloadK) {
+        // short of the fore-end? hold it further back rather than reach past the arm's length
+        const back = this._v3.set(0, 0, -0.02).transformDirection(M4), max = UPPER + FORE - 0.03;
+        for (let i = 0; i < 16 && this._gL.distanceTo(SH_L) > max; i++) this._gL.addScaledVector(back, 0.02);
+      }
+      this._ik(this.shR, this.elR, SH_R, this._gR, this._v3.set(-0.6, -0.45, -0.2).add(SH_R));
       this._ik(this.shL, this.elL, SH_L, this._gL, this._v3.set(0.3, -0.6, 0.0).add(SH_L));
+      this._aimHand('R', pR, fR); this._aimHand('L', pL, fL);
     } else if (w === 'sword') {
       const K = [
         { t: 0, p: [-0.21, -0.32, 0.25], r: [-0.75, 0.15, 0.0] },
@@ -668,8 +804,10 @@ export class Humanoid {
       if (a.twirl) this.mount.rotateX(a.twirl); // flourish: blade spins around the grip
       this.mount.updateMatrix();
       this._gR.copy(this.weaponModel.userData.gripR).applyMatrix4(this.mount.matrix);
-      this._palm(this._gR, SH_R);
+      const pR = this._pR.set(1, 0, 0.1).transformDirection(this.mount.matrix), fR = this._dR.set(0, -0.95, 0.3).transformDirection(this.mount.matrix);
+      this._wrist(this._gR, pR, fR, 0.02);
       this._ik(this.shR, this.elR, SH_R, this._gR, this._v3.set(-0.5, -0.5, -0.1).add(SH_R));
+      this._aimHand('R', pR, fR);
       this._freeArm(this.shL, this.elL, 1, -swingArm * 0.6 - 0.25, 0.25, 0.9);
       if (mswing) this._applyMocapSwing(mswing);
     } else {
@@ -690,12 +828,10 @@ export class Humanoid {
       this._freeArm(this.shR, this.elR, -1, rS, rOut, rBend);
       if (a.bound > 0) {
         // wrists tied behind the back
-        this._freeArm(this.shL, this.elL, 1, 0.55, -0.16, 1.5);
-        this._freeArm(this.shR, this.elR, -1, 0.55, -0.16, 1.5);
+        this._handsBehind();
       } else if (this.cfg.helmet === 'cap' && a.talk <= 0 && a.wave <= 0 && a.handsUp <= 0 && a.offer <= 0) {
         // officer: hands behind back
-        this._freeArm(this.shL, this.elL, 1, 0.45, -0.05, 1.3);
-        this._freeArm(this.shR, this.elR, -1, 0.45, -0.05, 1.3);
+        this._handsBehind();
       } else if (animArms > 0 && a.talk <= 0 && a.wave <= 0 && a.handsUp <= 0 && a.offer <= 0) {
         this._animApply(this._pA, animArms, ARM_BONES); // natural arm swing from the walk/run
       }
