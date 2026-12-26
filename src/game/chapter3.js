@@ -217,7 +217,7 @@ export const ChapterThree = {
     if (i <= 0) {
       this.save('camp');
       choice = await this.restAtCamp();
-      if (choice === 'keep') { await this.endingKeep(); return; }
+      if (choice === 'keep') { await this.endingKeep(); await this.chapterFive('keep'); return; }
     }
     // ---------- 4. The checkpoint, 5. the narrows ----------
     if (i <= 1) { this.save('checkpoint', { choice }); await this.encounterCheckpoint(); }
@@ -243,22 +243,6 @@ export const ChapterThree = {
     p.weapons.sword.has = true;
     p.equip('rifle', true);
     return Math.atan2(-(ahead.x - start.x), -(ahead.z - start.z));
-  },
-
-  // "Make a different choice": back to the night road, just short of the campfire
-  async retryCamp() {
-    const g = this.g, u = g.post.u;
-    document.getElementById('endScreen').classList.add('hidden');
-    g.ended = false;
-    g.hud.show(true);
-    this.readPlans = false; this.choice3 = null;
-    const yaw = this._backOnRoad(SITES.camp - 40);
-    u.uFade.value = 0;
-    this.endCutscene({ yaw });
-    if (!g.input.locked) g.input.lock();
-    g.hud.setObjective('Take the plans to Hollin Ridge');
-    this.roadUpdate();
-    await this.chapterThreeFromCamp();
   },
 
   // resume a save made along the road, just past the last thing that was finished
@@ -378,10 +362,17 @@ export const ChapterThree = {
     await this.until(() => this.roadS() > SITES.camp - 90);
     this._lightCamp();
     let rest = false;
-    this.addInteract(fire.clone(), 'Rest by the fire', () => { rest = true; }, 3.2);
-    await this.until(() => rest && p.alive);
+    const seat = this.addInteract(fire.clone(), 'Rest by the fire', () => { rest = true; }, 3.2);
+    await this.until(() => (rest || this.roadS() > SITES.camp + 30) && p.alive);
     this.markerTarget = null;
     g.hud.setMarker(null);
+    if (!rest) { // walked on past the fire: the seal stays unbroken
+      seat.enabled = false;
+      this.choice3 = 'sealed';
+      this.bark('You', '(Not my war to read. Just get it there.)', COL.you, 3.0, 'youThought');
+      g.hud.setObjective('Take the plans to Hollin Ridge');
+      return 'sealed';
+    }
     let result = 'sealed';
     await this.cutscene(async () => {
       A.setMood('sad');
@@ -548,7 +539,7 @@ export const ChapterThree = {
     this.colonel.lookAt = p.position;
     await this.until(() => met && p.alive);
     g.hud.setMarker(null);
-    if (choice === 'warn') { await this.endingWarn(); await this.chapterFour(); } else await this.endingSealed();
+    if (choice === 'warn') { await this.endingWarn(); await this.chapterFour(); } else { await this.endingSealed(); await this.chapterFive('sealed'); }
   },
 
   // stage the player and the Colonel face to face
@@ -601,14 +592,15 @@ export const ChapterThree = {
       await this.wait(1.0);
       A.siren(10, 0.07);
       this.bark('Velmoran Soldier', 'KHARZANS! On the walls — they\'re everywhere!', COL.ally, 3, 'soldier', 'panic');
-      for (let i = 0; i < 6; i++) setTimeout(() => this.hqShell(H.center.clone().add(V(rand(-25, 25), 0, rand(-25, 25)))), 800 + i * rand(700, 1200));
+      for (let i = 0; i < 6; i++) setTimeout(() => { if (this.phase !== 'camp5') this.hqShell(H.center.clone().add(V(rand(-25, 25), 0, rand(-25, 25)))); }, 800 + i * rand(700, 1200));
       this.shot((t, o) => { o.pos.copy(H.center).add(V(-30 + t * 6, 24 - t * 4, 48)); o.look.copy(H.center).add(V(0, 2, -6)); o.fov = 52; }, 8);
       await this.wait(6.5);
       this.tween(u.uFade, 'value', 1, 2.5);
       this.tween(A, 'muffle', 0.6, 2.5);
       await this.wait(2.8);
+      await this.endingCard('sealed');
     }, { canSkip: true });
-    this.finish('sealed');
+    // the story goes straight on: Chapter V
   },
 
   // ---------- ending B: warn Command ----------
@@ -720,8 +712,9 @@ export const ChapterThree = {
       await this.wait(1.6);
       this.tween(u.uFade, 'value', 1, 3);
       await this.wait(3.2);
+      await this.endingCard('keep');
     }, { canSkip: true });
-    this.finish('keep');
+    // the story goes straight on: Chapter V
   },
 
   hqShell(pos) {

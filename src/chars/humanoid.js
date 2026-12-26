@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BIND, KNUCKLES } from './skeleton.js';
+import { setGearLod } from './weapons.js';
 import { clamp, lerp, damp, smoothstep, easeInOut } from '../core/utils.js';
 
 // Skeleton proportions, fitted to the people models (skeleton.js holds their joints).
@@ -359,7 +360,7 @@ export class Humanoid {
     this.lod = 0;
     this.meshes.push(...this.lodMeshes.flat());
     if (model.headgear) {
-      model.headgear.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      model.headgear.traverse((o) => { if (o.isMesh) { o.castShadow = !/liner|metal|cord/.test(o.name); o.receiveShadow = true; } });
       this.head.add(model.headgear);
       this.helmetMesh = model.headgear;
     }
@@ -476,6 +477,8 @@ export class Humanoid {
     if (!this.lodMeshes || i === this.lod || !this.lodMeshes[i]) return;
     this.lod = i;
     this.lodMeshes.forEach((list, k) => list.forEach((m) => { m.visible = k === i; }));
+    if (this.weaponModel) setGearLod(this.weaponModel, i);
+    if (this.helmetMesh) setGearLod(this.helmetMesh, i);
   }
 
   // Move a grip point to where the wrist has to be: the held thing lies `thick` off the palm,
@@ -487,7 +490,7 @@ export class Humanoid {
   setWeaponModel(model) {
     while (this.mount.children.length) this.mount.remove(this.mount.children[0]);
     this.weaponModel = model;
-    if (model) { this.mount.add(model); this.a.weapon = model.userData.type; } else this.a.weapon = 'none';
+    if (model) { this.mount.add(model); setGearLod(model, this.lod || 0); this.a.weapon = model.userData.type; } else this.a.weapon = 'none';
   }
 
   setBackModel(model, slot = 0) {

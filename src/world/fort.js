@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { uniform, positionGeometry, sin, cos, abs, vec3, normalize, transformNormalToView } from 'three/tsl';
+import { uniform, positionGeometry, sin, cos, abs, max, vec3, normalize, dot, transformNormalToView, texture as tslTexture, normalView, cameraViewMatrix, vec4, faceDirection } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SUN_UNIFORMS } from './vegetation.js';
 import { mulberry32 } from '../core/noise.js';
 import { FORT } from './terrain.js';
 import { buildingMaterials, crateGeometry, barrelGeometry, hoopGeometry, boulderGeometry, rockSurface } from './surfaces.js';
@@ -499,7 +500,12 @@ export class Fort {
     const dzdx = cos(ph).mul(6.0 / w).mul(amp).add(sin(ph).mul(0.11)).add(cos(ph.mul(2.1).add(1.3)).mul(2.1 * 6.0 / w).mul(amp).mul(0.25));
     const dzdy = cos(ph).mul(0.5).mul(amp);
     mat.positionNode = vec3(p.x.sub(abs(wave).mul(0.15)), p.y.sub(fx.mul(fx).mul(0.12 * w)), p.z.add(wave));
-    mat.normalNode = transformNormalToView(normalize(vec3(dzdx.negate(), dzdy.negate(), 1.0)));
+    // (faceDirection: lit from the side you look at, not always from the front)
+    mat.normalNode = transformNormalToView(normalize(vec3(dzdx.negate(), dzdy.negate(), 1.0))).mul(faceDirection);
+    // thin cloth: the sun behind it shines through, so a flag against the sky keeps its colours
+    const sunV = cameraViewMatrix.mul(vec4(SUN_UNIFORMS.uSunDir, 0)).xyz;
+    const through = max(dot(normalView, sunV).negate(), 0.0).mul(0.36).add(0.1);
+    mat.emissiveNode = tslTexture(texture).rgb.mul(SUN_UNIFORMS.uSunCol).mul(through);
     const m = new THREE.Mesh(g, mat);
     m.castShadow = true;
     return m;

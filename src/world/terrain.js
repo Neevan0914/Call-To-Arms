@@ -16,6 +16,7 @@ export const HQ = { x: 240, z: 150, half: 32 };
 export const SPAWN = { x: 0, z: 0 };
 // Chapter V: the millpond in the hollow north of Kharsk Keep, where the Seventh draws water
 export const POND = { x: -219, z: 271, rx: 13, rz: 8.5 };
+const POND_DEPTH = 0.95; // waist-deep
 export const BOUND = 360;
 
 // The dirt road: comes from the far west, passes ~65 m south of the clearing,
@@ -276,6 +277,13 @@ export class Terrain {
   }
   kfortDist(x, z) { return Math.max(Math.abs(x - KFORT.x), Math.abs(z - KFORT.z)); }
 
+  // The lowest a camera may go at (x, z): over the ground, and over the pond's surface (seen
+  // from below, the water isn't there).
+  cameraFloor(x, z, clear) {
+    const h = this.getHeight(x, z) + clear;
+    return this.pondDist(x, z) < 1.45 ? Math.max(h, this.pondY + 0.22) : h;
+  }
+
   // 1 at the pond's rim, 0 at its centre
   pondDist(x, z) { return Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz); }
 
@@ -292,6 +300,7 @@ export class Terrain {
     // the millpond: a smooth bowl scooped out of the hollow
     const pd = this.pondDist(x, z);
     if (pd < 1.9) h -= 2.3 * (1 - smoothstep(0.15, 1.7, pd));
+    if (pd < 1.3 && this.pondY !== undefined) h = Math.max(h, this.pondY - POND_DEPTH); // shallow enough to wade
     return h;
   }
 

@@ -49,19 +49,18 @@ Night falls under a sky of a great ringed planet and its moons.
 2. **The road.** Bandits loot a wagon by the roadside, and later spring an ambush in the
    rocky narrows. A Kharzan checkpoint with a machine gun blocks the road between them.
 3. **The camp.** At an abandoned campsite you rest by the fire, and you can **break the
-   seal** or leave it alone.
+   seal** or leave it alone. Walk on past the fire and the seal stays unbroken.
    - Read it, and you find *Operation Iron Tide*: the Kharzans will attack Hollin Ridge,
      the very base you're walking to. Then choose to **warn them** or **keep the secret
      and turn back**.
 4. **Three endings:**
    - *Sealed:* you deliver the plans, the Colonel files them for the morning… and the
-     guns open before dawn.
+     guns open before dawn. The story goes straight on to Chapter V.
    - *Warn:* you tell the Colonel; he reads it, rings the bell and mans the walls.
    - *Keep the secret:* you tell the General the plans were delivered, and you're there
      when word comes that Hollin Ridge has fallen.
 
-Start straight at Chapter III with `?skip=road`. The two endings that stop here have a
-**Make a different choice** button that takes you back to the campfire.
+Every ending runs on without stopping. Start straight at Chapter III with `?skip=road`.
 
 ## Story (Chapter IV: *Iron and Ash*, after warning Hollin Ridge)
 
@@ -84,9 +83,8 @@ Start straight at Chapter IV with `?skip=hollin` (or `?skip=duel` for the road b
 
 ## Story (Chapter V: *The Ghost*)
 
-Every road leads here. After Hollin Ridge held, after it burned with the sealed plans in a
-drawer, or after you kept the secret, the end screen offers **Continue to Chapter V**, and
-you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
+Every road leads here, without stopping: after Hollin Ridge held, after it burned with the
+sealed plans in a drawer, or after you kept the secret, you wake at the Seventh's camp at Kharsk Keep. The opening talk with the General changes
 with the path you took.
 
 1. **Water.** The well is choked with ash. Corporal Hale sends you to the millpond in the
@@ -251,6 +249,7 @@ the scripts. To rebuild (needs numpy, scipy and Pillow), unpack that package and
 ```bash
 python3 scripts/people/build.py <ara3d-data>/assets/ /tmp/people
 node scripts/people/lod.mjs /tmp/people public/assets/characters
+node scripts/far-gear.mjs   # light rifles and helmets for soldiers past ~18 m
 ```
 
 ![Before and after](docs/graphics/people-line-up.jpg)

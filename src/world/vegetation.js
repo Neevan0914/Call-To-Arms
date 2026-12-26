@@ -494,6 +494,8 @@ export class Vegetation {
       return im;
     };
 
+    // nothing grows out of the millpond
+    for (const b of buckets.values()) for (const k of ['bush', 'stump', 'log', 'fern']) b[k] = b[k].filter(({ m }) => terrain.pondDist(m.elements[12], m.elements[14]) > 1.1);
     for (const b of buckets.values()) {
       const group = new THREE.Group();
       const near = [
@@ -527,6 +529,8 @@ export class Vegetation {
         make(flower, flowerMat, b.flower, false), make(pebble, rockMat, b.pebble, false),
       ].filter(Boolean);
       [...near, ...far, ...mid, ...detail].forEach((m) => group.add(m));
+      // undergrowth shadows: only near enough to see, and not for moss and berries
+      mid.forEach((m) => { m.userData.shadowDist = /moss|berry$/.test(m.material.name) ? 0 : /leaf/.test(m.material.name) ? 20 : 70; });
       far.forEach((m) => { m.visible = false; });
       const cx = -WORLD_SIZE / 2 + (b.tx + 0.5) * TILE, cz = -WORLD_SIZE / 2 + (b.tz + 0.5) * TILE;
       group.userData = { center: new THREE.Vector3(cx, terrain.getHeight(cx, cz), cz), near, far, mid, detail, lod: -1 };
@@ -585,7 +589,7 @@ export class Vegetation {
         u.near.forEach((m) => { m.visible = lod === 0; });
         u.far.forEach((m) => { m.visible = lod === 1; });
       }
-      u.mid.forEach((m) => { m.visible = d < 220; });
+      u.mid.forEach((m) => { m.visible = d < 220; m.castShadow = d < m.userData.shadowDist; });
       u.detail.forEach((m) => { m.visible = d < 90; });
     }
     for (const s of this.shafts) {

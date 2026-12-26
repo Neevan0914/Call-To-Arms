@@ -1,5 +1,5 @@
 // Second half of the people build: thins the meshes from build.py into the two versions the game
-// shows (near, and past 30 m), and packs them.   node scripts/people/lod.mjs <in dir> <out dir>
+// shows (near, and past about 18 m), and packs them.   node scripts/people/lod.mjs <in dir> <out dir>
 import { readdirSync, statSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
