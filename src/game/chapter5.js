@@ -326,7 +326,7 @@ export const ChapterFive = {
       // the gaze settles on you; a beat of silence
       this.shot((t, o) => { o.look.copy(this.faceCam(G, o.pos, 2.2 - t * 0.9, 0.35, 0.02)); o.fov = 32; }, 6.5);
       await this.wait(1.2);
-      g.hud.bossIntro('THE GHOST', 'Kharzan Dominion · Marksman', '“Nobody has seen his face.”');
+      g.hud.bossIntro('THE GHOST', 'Kharzan Dominion · Marksman');
       G.presence.play('capTouch'); // two fingers to the brim
       await this.wait(0.7);
       if (mem.met) {
