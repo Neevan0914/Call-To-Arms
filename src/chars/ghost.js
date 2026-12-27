@@ -77,39 +77,97 @@ const mesh = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0], scl = [1, 1, 1]) => {
 
 // ---- the mask ----
 // A dark wool cloth pulled up over his nose and mouth and tucked into the collar; only his eyes show.
-// It is a closed sleeve round the head, shaped to sit just off his own face (the `dravek` head).
-// Its origin is level with the upper lip, in the middle of the neck; MASK_AT puts that on the head bone.
-const MASK_AT = [0, -0.048, -0.03];
-// from the bridge of the nose down to the collar: [height, front, half width, back]
-const MASK_ROWS = [
-  [0.03, 0.137, 0.091, -0.082], [0.005, 0.146, 0.092, -0.084], [-0.02, 0.15, 0.09, -0.083], [-0.045, 0.15, 0.082, -0.08],
-  [-0.068, 0.146, 0.073, -0.076], [-0.084, 0.126, 0.067, -0.073], [-0.1, 0.1, 0.065, -0.07], [-0.118, 0.085, 0.064, -0.066],
-];
-function maskGeometry() {
-  const na = 72, ny = 30, pos = [], uv = [], idx = [];
-  const front = new THREE.CatmullRomCurve3(MASK_ROWS.map(([y, f, w]) => new THREE.Vector3(w, y, f)));
-  const back = new THREE.CatmullRomCurve3(MASK_ROWS.map(([y, , w, r]) => new THREE.Vector3(w, y, r)));
-  const F = new THREE.Vector3(), B = new THREE.Vector3(), MID = 0.015;
-  for (let j = 0; j <= ny; j++) {
-    const k = j / ny;
-    front.getPoint(k, F); back.getPoint(k, B);
-    for (let i = 0; i <= na; i++) {
-      const a = (i / na * 2 - 1) * Math.PI, c = Math.cos(a), x = F.x * Math.sin(a), ahead = Math.max(0, c);
-      let z = c >= 0 ? MID + (F.z - MID) * Math.pow(c, 0.62) : MID + (B.z - MID) * Math.pow(-c, 0.8);
-      // the top edge rides over the nose, dips across the cheeks and falls away towards the nape
-      const y = F.y - (1 - k) * (0.012 * Math.min(1, Math.abs(x) / 0.05) * ahead + 0.03 * Math.max(0, -c));
-      // the nose lifts the cloth like a tent pole, easing out over the mouth
-      const down = THREE.MathUtils.clamp((0.03 - y) / 0.028, 0, 1), fade = THREE.MathUtils.smoothstep(y, -0.05, 0);
-      z += (0.012 + 0.009 * down) * fade * Math.exp(-((x / (0.013 + 0.012 * down)) ** 2)) * ahead;
-      // soft creases, pulled from the nose back towards the ears, and slack bunching under the chin
-      const slack = THREE.MathUtils.smoothstep(k, 0.05, 0.9);
-      const crease = Math.sin(y * 260 + Math.abs(x) * 70 + Math.sin(a * 3) * 0.8) * (0.0009 + 0.0016 * slack);
-      const r = Math.hypot(x, z - MID) || 1;
-      pos.push(x + x / r * crease, y, z + (z - MID) / r * crease);
-      uv.push(i / na * 6, k * 1.6);
+// It is cut from his own head: the bind-pose skin and hair are measured all the way round, the cloth
+// is laid a few millimetres over that, and it borrows the skin's bone weights, so it stays snug as he
+// turns, nods and talks. Heights and depths are the bind pose's (metres, see skeleton.js).
+const AXIS_Z = 0.01; // the measuring axis runs up through the neck
+const FIT = { y0: 1.462, y1: 1.614, rows: 39, cols: 96 };
+// the top edge, by angle from straight ahead: over the nose, down across the cheeks, under the ears, round the nape
+const MASK_EDGE = [[0, 1.602], [25, 1.594], [50, 1.58], [75, 1.567], [100, 1.562], [180, 1.566]];
+const MASK_HEM = 1.472; // the bottom, inside the collar
+
+function edgeHeight(angle) {
+  const d = Math.abs(angle) * 180 / Math.PI;
+  let i = 0;
+  while (i < MASK_EDGE.length - 2 && d > MASK_EDGE[i + 1][0]) i++;
+  const [a, ya] = MASK_EDGE[i], [b, yb] = MASK_EDGE[i + 1];
+  return THREE.MathUtils.lerp(ya, yb, THREE.MathUtils.clamp((d - a) / (b - a), 0, 1));
+}
+
+// How far the head reaches from the axis, by height and angle: cut every triangle at every height,
+// and keep the outermost crossing.
+function measureHead(geos) {
+  const { y0, y1, rows, cols } = FIT, dy = (y1 - y0) / (rows - 1), da = Math.PI * 2 / cols;
+  const R = Array.from({ length: rows }, () => new Float32Array(cols));
+  const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (const g of geos) {
+    const p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count;
+    for (let t = 0; t < n; t += 3) {
+      for (let k = 0; k < 3; k++) { P[k].fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k); P[k].z -= AXIS_Z; }
+      if (P.some((q) => Math.hypot(q.x, q.z) > 0.17)) continue; // hands
+      const lo = Math.min(P[0].y, P[1].y, P[2].y), hi = Math.max(P[0].y, P[1].y, P[2].y);
+      for (let j = Math.max(0, Math.ceil((lo - y0) / dy)); j < rows && y0 + j * dy <= hi; j++) {
+        const y = y0 + j * dy, cut = [];
+        for (let k = 0; k < 3; k++) {
+          const A = P[k], B = P[(k + 1) % 3];
+          if ((A.y <= y) !== (B.y <= y)) { const u = (y - A.y) / (B.y - A.y); cut.push([A.x + (B.x - A.x) * u, A.z + (B.z - A.z) * u]); }
+        }
+        if (cut.length < 2) continue;
+        const [[ax, az], [bx, bz]] = cut, steps = 1 + Math.ceil(Math.hypot(bx - ax, bz - az) / 0.0015);
+        for (let q = 0; q <= steps; q++) {
+          const x = ax + (bx - ax) * q / steps, z = az + (bz - az) * q / steps;
+          const i = Math.round((Math.atan2(x, z) + Math.PI) / da) % cols;
+          R[j][i] = Math.max(R[j][i], Math.hypot(x, z));
+        }
+      }
     }
   }
-  for (let j = 0; j < ny; j++) for (let i = 0; i < na; i++) {
+  // where the skin has been trimmed away (under the collar) carry on straight down
+  for (let j = rows - 1; j >= 0; j--) for (let i = 0; i < cols; i++) if (!R[j][i]) R[j][i] = j < rows - 1 ? R[j + 1][i] : Math.max(R[j][(i + 1) % cols], R[j][(i + cols - 1) % cols], 0.05);
+  return R;
+}
+
+// Lay cloth over the measurements: pulled taut across the hollows beside the nose and under the lip.
+function drape(R) {
+  const { y0, y1, rows, cols } = FIT, dy = (y1 - y0) / (rows - 1), da = Math.PI * 2 / cols;
+  // nothing above the top edge (the ears, above all) may push the cloth out
+  for (let i = 0; i < cols; i++) {
+    const e = Math.min(rows - 1, Math.ceil((edgeHeight(i * da - Math.PI) - y0) / dy));
+    for (let j = e + 1; j < rows; j++) R[j][i] = R[e][i];
+  }
+  let C = R.map((row) => {
+    const out = Float32Array.from(row);
+    // across: between any two points up to 60 degrees apart the cloth can run straight, but never far off the skin
+    for (let i = 0; i < cols; i++) for (let w = 2; w <= 16; w++) {
+      const r1 = row[i], r2 = row[(i + w) % cols];
+      for (let k = 1; k < w; k++) {
+        const m = (i + k) % cols, chord = r1 * r2 * Math.sin(w * da) / (r1 * Math.sin(k * da) + r2 * Math.sin((w - k) * da));
+        out[m] = Math.max(out[m], Math.min(chord, row[m] + 0.006));
+      }
+    }
+    return out;
+  });
+  // down: it hangs from the nose and cheeks to the chin, then turns in under the jaw
+  for (let j = rows - 2; j >= 0; j--) {
+    const slope = y0 + j * dy > 1.512 ? 0.35 : 3;
+    for (let i = 0; i < cols; i++) C[j][i] = Math.max(C[j][i], C[j + 1][i] - slope * dy);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    C = C.map((row, j) => row.map((v, i) => {
+      const up = C[Math.min(rows - 1, j + 1)][i], dn = C[Math.max(0, j - 1)][i];
+      return Math.max(R[j][i] + 0.002, v * 0.4 + (up + dn + row[(i + 1) % cols] + row[(i + cols - 1) % cols]) * 0.15);
+    }));
+  }
+  return (y, a) => {
+    const u = ((a + Math.PI) / da + cols) % cols, v = THREE.MathUtils.clamp((y - y0) / dy, 0, rows - 1.001);
+    const i = Math.floor(u) % cols, j = Math.floor(v), fu = u - Math.floor(u), fv = v - j, n = (i + 1) % cols;
+    return (C[j][i] * (1 - fu) + C[j][n] * fu) * (1 - fv) + (C[j + 1][i] * (1 - fu) + C[j + 1][n] * fu) * fv;
+  };
+}
+
+function clothGeometry(pos, uv, na, rows) {
+  const idx = [];
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < na; i++) {
     const a = j * (na + 1) + i, b = a + na + 1;
     idx.push(a, b, a + 1, b, b + 1, a + 1);
   }
@@ -118,7 +176,75 @@ function maskGeometry() {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // the seam at the nape: both sides share one normal
+  const N = g.attributes.normal, p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let j = 0; j < rows; j++) {
+    const a = j * (na + 1), b = a + na;
+    p.fromBufferAttribute(N, a).add(q.fromBufferAttribute(N, b)).normalize();
+    N.setXYZ(a, p.x, p.y, p.z); N.setXYZ(b, p.x, p.y, p.z);
+  }
   return g;
+}
+
+let MASK_GEO = null;
+function maskGeometry(skin, hair) {
+  if (MASK_GEO) return MASK_GEO;
+  const radius = drape(measureHead(hair ? [skin, hair] : [skin]));
+  const na = 96, ny = 34, pos = [], uv = [];
+  for (let j = -1; j <= ny; j++) {
+    const k = Math.max(0, j) / ny;
+    for (let i = 0; i <= na; i++) {
+      const a = (i / na * 2 - 1) * Math.PI, top = edgeHeight(a), y = top + (MASK_HEM - top) * k;
+      // shallow creases running from the nose back and down towards the nape
+      const crease = Math.max(0, Math.sin(y * 330 + Math.abs(a) * 5 + Math.sin(a * 4) * 0.6)) * 0.0013 * THREE.MathUtils.smoothstep(k, 0.04, 0.3);
+      const hem = j < 0; // the first row is the edge folded in, so the cloth has some thickness
+      const r = radius(y, a) + (hem ? 0 : 0.0032 + crease);
+      pos.push(r * Math.sin(a), hem ? y - 0.004 : y, AXIS_Z + r * Math.cos(a));
+      uv.push(i / na * 9, k * 2.4);
+    }
+  }
+  const g = clothGeometry(pos, uv, na, ny + 2);
+  // bone weights: blended from the nearest few points of the skin underneath
+  const sp = skin.attributes.position, si = skin.attributes.skinIndex, sw = skin.attributes.skinWeight, near = [];
+  for (let i = 0; i < sp.count; i++) {
+    const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i);
+    if (y > FIT.y0 - 0.02 && y < FIT.y1 + 0.02 && Math.hypot(x, z) < 0.18) near.push([x, y, z, i]);
+  }
+  const outI = [], outW = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    const best = [];
+    for (const n of near) {
+      const d = (n[0] - pos[i]) ** 2 + (n[1] - pos[i + 1]) ** 2 + (n[2] - pos[i + 2]) ** 2;
+      if (best.length < 8 || d < best[7][0]) { best.push([d, n[3]]); best.sort((p, q) => p[0] - q[0]); if (best.length > 8) best.pop(); }
+    }
+    const sum = new Map();
+    for (const [d, v] of best) for (let c = 0; c < 4; c++) {
+      const w = sw.getComponent(v, c) / (d + 4e-5);
+      if (w > 0) sum.set(si.getComponent(v, c), (sum.get(si.getComponent(v, c)) || 0) + w);
+    }
+    const top = [...sum].sort((p, q) => q[1] - p[1]).slice(0, 4), total = top.reduce((t, e) => t + e[1], 0);
+    for (let c = 0; c < 4; c++) { outI.push(top[c] ? top[c][0] : 0); outW.push(top[c] ? top[c][1] / total : 0); }
+  }
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(outI, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(outW, 4));
+  return (MASK_GEO = g);
+}
+
+function buildMask(h, material) {
+  const part = (n) => h.model && h.lodMeshes[0].find((m) => m.name === n);
+  const skin = part('skin'), hair = part('hair');
+  if (!skin) { // the plain figure: a simple sleeve on its round head
+    const sleeve = mesh(new THREE.LatheGeometry([[0.112, 0.004], [0.122, -0.02], [0.12, -0.06], [0.095, -0.11], [0.075, -0.15]].map((p) => new THREE.Vector2(...p)), 28), material);
+    h.head.add(sleeve);
+    return sleeve;
+  }
+  const m = new THREE.SkinnedMesh(maskGeometry(skin.geometry, hair && hair.geometry), material);
+  m.bind(h.skeleton, new THREE.Matrix4());
+  m.boundingSphere = skin.boundingSphere;
+  m.castShadow = m.receiveShadow = true;
+  m.userData.ghostKit = m.userData.sharedGeometry = true;
+  h.root.add(m);
+  return m;
 }
 
 function maskMaterial() {
@@ -177,12 +303,8 @@ export function dressGhost(h) {
   cap.rotation.x = 0.08; // pulled down at the front
   if (h.model) { cap.scale.set(0.8, 0.95, 0.93); cap.position.set(0, 0.008, 0.012); }
   h.headgear.add(cap);
-  // ---- the mask; behind it his jaw barely moves when he talks, so nothing pushes through ----
-  const mask = mesh(maskGeometry(), M.mask);
-  if (h.model) mask.position.set(...MASK_AT);
-  else { mask.position.set(0, -0.026, -0.018); mask.scale.set(1.2, 1, 1); } // the plain figure's rounder head
-  h.head.add(mask);
-  h.jawSwing = 0.03;
+  const mask = buildMask(h, M.mask);
+  h.jawSwing = 0.09; // the cloth stirs a little when he talks
   // ---- the shroud: a ragged cape over the shoulders and back, open at the front ----
   // a lathe profile from hem to collar: it hugs the neck, rounds over the shoulders, then falls
   const prof = [[0.37, -0.5], [0.34, -0.28], [0.31, -0.05], [0.29, 0.1], [0.265, 0.19], [0.22, 0.26], [0.16, 0.31], [0.1, 0.335]]
