@@ -400,6 +400,7 @@ export class Humanoid {
     this.blinkT = 1 + Math.random() * 3;
     this._eye = { x: 0, y: 0, tx: 0, ty: 0, t: 0 };
     this._jaw = 0;
+    this.jawSwing = 0.2; // how far the mouth opens (radians)
   }
 
   // Aim a hand: palm towards `palm`, fingers along `fingers` (chest space), as far as a wrist bends.
@@ -470,7 +471,7 @@ export class Humanoid {
     // jaw: syllables while talking, slack in death
     const talk = a.talk > 0 ? Math.max(0, Math.sin(now * 17) * 0.55 + Math.sin(now * 11.3) * 0.45) * (0.65 + 0.35 * Math.sin(now * 2.7)) : 0;
     this._jaw += ((dead ? 0.45 : talk) - this._jaw) * (1 - Math.exp(-22 * dt));
-    F.jaw.rotation.x = this._jaw * 0.2;
+    F.jaw.rotation.x = this._jaw * this.jawSwing;
   }
 
   setLod(i) {
