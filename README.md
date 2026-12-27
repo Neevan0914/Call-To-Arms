@@ -91,7 +91,7 @@ with the path you took.
    hollow behind the keep, and passes on a story: a Kharzan marksman the lads call **the
    Ghost**. Nobody has seen his face. He leaves a brass casing standing on its end.
 2. **Across the water.** The birds go quiet. Someone is whistling. A man in a peaked cap
-   and a cracked, bone-white tin mask, with a ragged ash-grey shroud on his shoulders is filling his own
+   with a dark cloth over his nose and mouth, and a ragged ash-grey shroud on his shoulders is filling his own
    canteen on the far shore. *"I've heard about you."*
 3. **The fight.** He fights like no one else in the game:
    - He shoots from cover, one patient shot at a time. Before every shot, his scope **glints**
